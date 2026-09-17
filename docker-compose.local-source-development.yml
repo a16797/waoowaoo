@@ -1,0 +1,107 @@
+services:
+  app-schema:
+    image: "${WAO_LIVE_DEV_IMAGE:?Set WAO_LIVE_DEV_IMAGE through scripts/local-source-dev.ps1}"
+    build:
+      context: .
+      target: development
+      args:
+        DEPLOYMENT_EDITION: self-hosted
+    environment:
+      NODE_ENV: development
+    volumes:
+      - .:/app
+      - type: bind
+        source: "${WAO_LIVE_DEV_ENV_FILE:?Set through scripts/local-source-dev.ps1}"
+        target: /app/.env
+        read_only: true
+      - live_dev_node_modules:/app/node_modules
+      - live_dev_ee_node_modules:/app/ee/node_modules
+    command: ["sh", "-c", "npx prisma generate && npm run db:push"]
+
+  app:
+    image: "${WAO_LIVE_DEV_IMAGE:?Set WAO_LIVE_DEV_IMAGE through scripts/local-source-dev.ps1}"
+    build:
+      context: .
+      target: development
+      args:
+        DEPLOYMENT_EDITION: self-hosted
+    environment:
+      NODE_ENV: development
+      WATCHPACK_POLLING: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+    volumes:
+      - .:/app
+      - type: bind
+        source: "${WAO_LIVE_DEV_ENV_FILE:?Set through scripts/local-source-dev.ps1}"
+        target: /app/.env
+        read_only: true
+      - live_dev_node_modules:/app/node_modules
+      - live_dev_ee_node_modules:/app/ee/node_modules
+      - live_dev_next:/app/.next
+      - type: bind
+        source: "${WAO_EXISTING_APP_DATA_PATH:?Set the existing app data path}"
+        target: /app/data
+      - type: bind
+        source: "${WAO_EXISTING_APP_LOG_PATH:?Set the existing app log path}"
+        target: /app/logs
+    command: ["sh", "-c", "npm run storage:init && exec npm run dev:next"]
+
+  temporal-worker-blue:
+    image: "${WAO_LIVE_DEV_IMAGE:?Set WAO_LIVE_DEV_IMAGE through scripts/local-source-dev.ps1}"
+    build:
+      context: .
+      target: development
+      args:
+        DEPLOYMENT_EDITION: self-hosted
+    environment:
+      NODE_ENV: development
+      NEXT_TELEMETRY_DISABLED: "1"
+    volumes:
+      - .:/app
+      - type: bind
+        source: "${WAO_LIVE_DEV_ENV_FILE:?Set through scripts/local-source-dev.ps1}"
+        target: /app/.env
+        read_only: true
+      - live_dev_node_modules:/app/node_modules
+      - live_dev_ee_node_modules:/app/ee/node_modules
+      - type: bind
+        source: "${WAO_EXISTING_APP_DATA_PATH:?Set the existing app data path}"
+        target: /app/data
+      - type: bind
+        source: "${WAO_EXISTING_APP_LOG_PATH:?Set the existing app log path}"
+        target: /app/logs
+    command: ["sh", "-c", "npm run storage:init && exec npm run dev:temporal-worker"]
+
+  temporal-worker-green:
+    image: "${WAO_LIVE_DEV_IMAGE:?Set WAO_LIVE_DEV_IMAGE through scripts/local-source-dev.ps1}"
+    build:
+      context: .
+      target: development
+      args:
+        DEPLOYMENT_EDITION: self-hosted
+    environment:
+      NODE_ENV: development
+      NEXT_TELEMETRY_DISABLED: "1"
+    volumes:
+      - .:/app
+      - type: bind
+        source: "${WAO_LIVE_DEV_ENV_FILE:?Set through scripts/local-source-dev.ps1}"
+        target: /app/.env
+        read_only: true
+      - live_dev_node_modules:/app/node_modules
+      - live_dev_ee_node_modules:/app/ee/node_modules
+      - type: bind
+        source: "${WAO_EXISTING_APP_DATA_PATH:?Set the existing app data path}"
+        target: /app/data
+      - type: bind
+        source: "${WAO_EXISTING_APP_LOG_PATH:?Set the existing app log path}"
+        target: /app/logs
+    command: ["sh", "-c", "npm run storage:init && exec npm run dev:temporal-worker"]
+
+volumes:
+  live_dev_node_modules:
+    name: "${COMPOSE_PROJECT_NAME:-waoowaoo}_live_dev_node_modules_${WAO_LIVE_DEV_DEPENDENCY_FINGERPRINT:?Set through scripts/local-source-dev.ps1}"
+  live_dev_ee_node_modules:
+    name: "${COMPOSE_PROJECT_NAME:-waoowaoo}_live_dev_ee_node_modules_${WAO_LIVE_DEV_DEPENDENCY_FINGERPRINT:?Set through scripts/local-source-dev.ps1}"
+  live_dev_next:
+    name: "${COMPOSE_PROJECT_NAME:-waoowaoo}_live_dev_next"

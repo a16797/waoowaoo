@@ -133,3 +133,32 @@ npm run dev
 ```
 
 The existing development launcher builds its Docker images and initializes dependencies before starting the application and Worker. This development path continues to use **http://localhost:3001**; the release Compose HTTPS default does not change `npm run dev`. Use a separate development project and database; do not point it at a versioned release's Temporal namespace. Source builds are slower and are not the default end-user installation path.
+
+### Repeated local changes on an existing self-hosted instance
+
+For the personal Windows installation used by this fork, run the checked-out
+source directly on the existing HTTPS instance:
+
+```powershell
+pwsh -File scripts/local-source-dev.ps1 start
+```
+
+The command keeps the existing Compose project, database, object storage,
+Temporal namespace, application data, logs, and Codex authorization root. It
+replaces only Web and the selected current Worker with source-mounted
+development processes. Next.js hot reloads Web/API changes, and `tsx watch`
+restarts the Worker after runtime changes.
+
+The dependency image is named from a fingerprint of the lockfiles, Dockerfile,
+and development entrypoint. Ordinary source edits therefore skip Docker build.
+Changing dependencies or the development container requires one new lightweight
+dependency build; use `rebuild` to force it:
+
+```powershell
+pwsh -File scripts/local-source-dev.ps1 rebuild
+```
+
+Use `status` for a non-streaming health view and `logs` for the live Web/Worker
+logs. This mode is only for the local development installation. A final
+production release still uses a content-addressed image and the blue/green
+Worker rollout.

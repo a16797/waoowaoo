@@ -60,6 +60,13 @@ image from this checkout, apply `app-schema`, promote the inactive Temporal
 Worker slot with `scripts/temporal/worker-rollout.sh`, then replace the Web app.
 Keep the previous Worker running until Temporal reports it drained.
 
+For repeated changes on this local installation, use
+`scripts/local-source-dev.ps1`. It mounts this checkout into the existing HTTPS
+instance and runs both Next.js and the selected current Temporal Worker in watch
+mode. Source-only changes do not rebuild a Docker image; the lightweight
+dependency image changes only when the lockfiles or development container
+inputs change, or when `rebuild` is requested explicitly.
+
 Rollback selects the previous Temporal Worker version and replaces the Web app
 with the previously recorded image. The additive assistant preference columns
 are safe to leave in place; rollback does not delete data or volumes.
