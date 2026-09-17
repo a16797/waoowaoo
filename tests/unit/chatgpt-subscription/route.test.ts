@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
     start: vi.fn(),
     cancel: vi.fn(),
     logout: vi.fn(),
+    configure: vi.fn(),
   },
 }))
 
@@ -54,6 +55,7 @@ beforeEach(() => {
   mocks.subscriptionService.start.mockResolvedValue({ status: 'pending' })
   mocks.subscriptionService.cancel.mockResolvedValue({ status: 'disconnected' })
   mocks.subscriptionService.logout.mockResolvedValue({ status: 'disconnected' })
+  mocks.subscriptionService.configure.mockResolvedValue({ status: 'connected' })
 })
 
 describe('ChatGPT subscription route', () => {
@@ -101,5 +103,25 @@ describe('ChatGPT subscription route', () => {
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ status: 'pending' })
     expect(mocks.subscriptionService.start).toHaveBeenCalledWith('user-1')
+  })
+
+  it('validates and dispatches a model configuration for the authenticated user', async () => {
+    const response = await POST(request('POST', {
+      action: 'configure',
+      model: 'gpt-test',
+      reasoningEffort: 'high',
+    }), { params: Promise.resolve({}) })
+
+    expect(response.status).toBe(200)
+    expect(mocks.subscriptionService.configure).toHaveBeenCalledWith('user-1', {
+      model: 'gpt-test',
+      reasoningEffort: 'high',
+    })
+
+    await expect(POST(request('POST', {
+      action: 'configure',
+      model: ' gpt-test ',
+      reasoningEffort: 'high',
+    }), { params: Promise.resolve({}) })).rejects.toThrow('CHATGPT_SUBSCRIPTION_SELECTION_REQUIRED')
   })
 })

@@ -4,12 +4,20 @@ import type { ProjectProductionContext } from '@/lib/project-production-context'
 
 const mocks = vi.hoisted(() => ({
   readAssistantBackendForUser: vi.fn(),
+  readChatGPTModelPreferenceForUser: vi.fn(),
   readProjectProductionContext: vi.fn(),
 }))
 
 vi.mock('@/lib/assistant-backend-server', () => ({
   readAssistantBackendForUser: mocks.readAssistantBackendForUser,
 }))
+vi.mock('@/lib/chatgpt-subscription/model-preference', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/chatgpt-subscription/model-preference')>()
+  return {
+    ...actual,
+    readChatGPTModelPreferenceForUser: mocks.readChatGPTModelPreferenceForUser,
+  }
+})
 vi.mock('@/lib/project-production-context', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/project-production-context')>()
   return { ...actual, readProjectProductionContext: mocks.readProjectProductionContext }
@@ -90,6 +98,10 @@ function runtime(input: {
 
 beforeEach(() => {
   mocks.readAssistantBackendForUser.mockReset()
+  mocks.readChatGPTModelPreferenceForUser.mockReset().mockResolvedValue({
+    model: null,
+    reasoningEffort: null,
+  })
   mocks.readProjectProductionContext.mockReset().mockResolvedValue(projectProductionContext)
   process.env.CODEX_RUNTIME_DRIVER = 'docker'
   process.env.CODEX_RUNTIME_WAO_BASE_URL = 'http://wao.test'
@@ -124,6 +136,43 @@ describe('ChatGPT subscription runtime access', () => {
       mcp_servers: { wao: { required: true } },
       features: { image_generation: false },
     })
+  })
+
+  it('uses the saved visible model and supported reasoning effort', async () => {
+    mocks.readAssistantBackendForUser.mockResolvedValue('chatgpt')
+    mocks.readChatGPTModelPreferenceForUser.mockResolvedValue({
+      model: 'gpt-other',
+      reasoningEffort: 'low',
+    })
+    const fakeRuntime = runtime({
+      models: {
+        data: [
+          model({ model: 'gpt-default', isDefault: true }),
+          model({
+            id: 'other',
+            model: 'gpt-other',
+            isDefault: false,
+            supportedReasoningEfforts: [
+              { reasoningEffort: 'low', description: 'Low' },
+              { reasoningEffort: 'high', description: 'High' },
+            ],
+            defaultReasoningEffort: 'high',
+          }),
+        ],
+        nextCursor: null,
+      },
+    })
+
+    const result = await resolveAssistantRuntimeModelConfiguration({
+      scope: { userId: 'user-1', projectId: 'project-a' },
+      access: access('user'),
+      runtime: fakeRuntime,
+    })
+
+    expect(result.runtimeModel).toBe('gpt-other')
+    expect(result.reasoningEffort).toBe('low')
+    expect(result.thread.start.model).toBe('gpt-other')
+    expect(result.thread.resume?.model).toBe('gpt-other')
   })
 
   it('fails closed when ChatGPT has no official default model', async () => {

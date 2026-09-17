@@ -3,6 +3,7 @@ import type {
   RuntimeAccount,
   RuntimeAccountLoginStartResponse,
   RuntimeEvent,
+  RuntimeModel,
 } from '@/lib/codex-runtime/runtime-adapter'
 import type { RuntimeContainerHandle } from '@/lib/codex-runtime/runtime-container'
 import {
@@ -21,6 +22,27 @@ import {
   readAssistantBackendForUser,
   writeAssistantBackendForUser,
 } from '@/lib/assistant-backend-server'
+import {
+  readChatGPTModelPreferenceForUser,
+  resolveChatGPTModelSelection,
+  validateChatGPTModelSelection,
+  visibleChatGPTModels,
+  writeChatGPTModelPreferenceForUser,
+  type ChatGPTModelPreference,
+  type ChatGPTModelSelection,
+} from '@/lib/chatgpt-subscription/model-preference'
+
+export type ChatGPTSubscriptionModel = {
+  readonly model: string
+  readonly displayName: string
+  readonly description: string
+  readonly isDefault: boolean
+  readonly defaultReasoningEffort: string
+  readonly supportedReasoningEfforts: readonly {
+    readonly reasoningEffort: string
+    readonly description: string
+  }[]
+}
 
 export type ChatGPTSubscriptionResponse = {
   readonly status: 'disconnected' | 'pending' | 'connected' | 'error'
@@ -33,6 +55,8 @@ export type ChatGPTSubscriptionResponse = {
     readonly verificationUrl: string
     readonly userCode: string
   }
+  readonly models?: readonly ChatGPTSubscriptionModel[]
+  readonly selection?: ChatGPTModelSelection
   readonly error?: string
 }
 
@@ -61,6 +85,8 @@ export type ChatGPTSubscriptionServiceOptions = {
   readonly closeRuntime?: (runtime: ChatGPTSubscriptionRuntime) => Promise<void>
   readonly readBackend?: (userId: string) => Promise<Awaited<ReturnType<typeof readAssistantBackendForUser>>>
   readonly writeBackend?: typeof writeAssistantBackendForUser
+  readonly readModelPreference?: (userId: string) => Promise<ChatGPTModelPreference>
+  readonly writeModelPreference?: (userId: string, selection: ChatGPTModelSelection) => Promise<void>
   readonly shutdownRuntimeService?: typeof shutdownAssistantRuntimeService
 }
 
@@ -95,10 +121,26 @@ function pendingResponse(login: RuntimeAccountLoginStartResponse): ChatGPTSubscr
   }
 }
 
+function publicModels(models: readonly RuntimeModel[]): readonly ChatGPTSubscriptionModel[] {
+  return visibleChatGPTModels(models).map((model) => ({
+    model: model.model,
+    displayName: model.displayName,
+    description: model.description,
+    isDefault: model.isDefault,
+    defaultReasoningEffort: model.defaultReasoningEffort,
+    supportedReasoningEfforts: model.supportedReasoningEfforts.map((option) => ({
+      reasoningEffort: option.reasoningEffort,
+      description: option.description,
+    })),
+  }))
+}
+
 function runtimeErrorCode(error: unknown): string {
   const message = error instanceof Error ? error.message : ''
   if (message.includes('OWNERSHIP_BUSY')) return 'CHATGPT_SUBSCRIPTION_BUSY'
   if (message.includes('DEVICE_CODE')) return 'CHATGPT_DEVICE_CODE_UNAVAILABLE'
+  if (message.includes('SELECTION_INVALID')) return 'CHATGPT_SUBSCRIPTION_SELECTION_INVALID'
+  if (message.includes('NOT_CONNECTED')) return 'CHATGPT_SUBSCRIPTION_NOT_CONNECTED'
   if (message.includes('LOGIN')) return 'CHATGPT_SUBSCRIPTION_LOGIN_FAILED'
   return 'CHATGPT_SUBSCRIPTION_UNAVAILABLE'
 }
@@ -113,6 +155,8 @@ export class ChatGPTSubscriptionService {
   private readonly closeRuntimeImpl: (runtime: ChatGPTSubscriptionRuntime) => Promise<void>
   private readonly readBackendImpl: NonNullable<ChatGPTSubscriptionServiceOptions['readBackend']>
   private readonly writeBackendImpl: typeof writeAssistantBackendForUser
+  private readonly readModelPreferenceImpl: NonNullable<ChatGPTSubscriptionServiceOptions['readModelPreference']>
+  private readonly writeModelPreferenceImpl: NonNullable<ChatGPTSubscriptionServiceOptions['writeModelPreference']>
   private readonly shutdownRuntimeServiceImpl: typeof shutdownAssistantRuntimeService
 
   constructor(options: ChatGPTSubscriptionServiceOptions = {}) {
@@ -120,7 +164,23 @@ export class ChatGPTSubscriptionService {
     this.closeRuntimeImpl = options.closeRuntime ?? (async (runtime) => await this.closeRuntime(runtime))
     this.readBackendImpl = options.readBackend ?? readAssistantBackendForUser
     this.writeBackendImpl = options.writeBackend ?? writeAssistantBackendForUser
+    this.readModelPreferenceImpl = options.readModelPreference ?? readChatGPTModelPreferenceForUser
+    this.writeModelPreferenceImpl = options.writeModelPreference ?? writeChatGPTModelPreferenceForUser
     this.shutdownRuntimeServiceImpl = options.shutdownRuntimeService ?? shutdownAssistantRuntimeService
+  }
+
+  private async connectedResponse(
+    userId: string,
+    account: RuntimeAccount,
+    models: readonly RuntimeModel[],
+  ): Promise<ChatGPTSubscriptionResponse> {
+    const preference = await this.readModelPreferenceImpl(userId)
+    return {
+      status: 'connected',
+      account: publicAccount(account),
+      models: publicModels(models),
+      selection: resolveChatGPTModelSelection(models, preference),
+    }
   }
 
   async read(userId: string): Promise<ChatGPTSubscriptionResponse> {
@@ -135,7 +195,8 @@ export class ChatGPTSubscriptionService {
       try {
         const account = await runtime.container.runtime.readAccount({ refreshToken: false })
         if (account.account?.type === 'chatgpt') {
-          return { status: 'connected', account: publicAccount(account.account) }
+          const models = await runtime.container.runtime.listModels({ includeHidden: false })
+          return await this.connectedResponse(userId, account.account, models.data)
         }
         return { status: 'disconnected' }
       } finally {
@@ -167,12 +228,15 @@ export class ChatGPTSubscriptionService {
       })
       const account = await runtime.container.runtime.readAccount({ refreshToken: false })
       if (account.account?.type === 'chatgpt') {
+        const models = await runtime.container.runtime.listModels({ includeHidden: false })
         runtimeUnsubscribe?.()
         runtimeUnsubscribe = null
         await this.writeBackendImpl(userId, 'chatgpt')
+        const response = await this.connectedResponse(userId, account.account, models.data)
         await this.closeRuntimeImpl(runtime)
+        runtime = null
         await this.shutdownRuntimeServiceImpl()
-        return { status: 'connected', account: publicAccount(account.account) }
+        return response
       }
 
       const login = await runtime.container.runtime.startAccountLogin({ type: 'chatgptDeviceCode' })
@@ -248,6 +312,36 @@ export class ChatGPTSubscriptionService {
     }
   }
 
+  async configure(
+    userId: string,
+    requested: { readonly model: string; readonly reasoningEffort: string },
+  ): Promise<ChatGPTSubscriptionResponse> {
+    if (this.active.has(userId)) {
+      return { status: 'error', error: 'CHATGPT_SUBSCRIPTION_BUSY' }
+    }
+    this.terminal.delete(userId)
+
+    let runtime: ChatGPTSubscriptionRuntime | null = null
+    try {
+      runtime = await this.openRuntimeImpl(userId)
+      const account = await runtime.container.runtime.readAccount({ refreshToken: false })
+      if (account.account?.type !== 'chatgpt') {
+        throw new Error('CHATGPT_SUBSCRIPTION_NOT_CONNECTED')
+      }
+      const models = await runtime.container.runtime.listModels({ includeHidden: false })
+      const selection = validateChatGPTModelSelection(models.data, requested)
+      await this.writeModelPreferenceImpl(userId, selection)
+      const response = await this.connectedResponse(userId, account.account, models.data)
+      await this.closeRuntimeImpl(runtime)
+      runtime = null
+      await this.shutdownRuntimeServiceImpl()
+      return response
+    } catch (error) {
+      if (runtime) await this.closeRuntimeImpl(runtime).catch(() => undefined)
+      return { status: 'error', error: runtimeErrorCode(error) }
+    }
+  }
+
   private handleRuntimeEvent(active: ActiveLogin, event: RuntimeEvent): void {
     if (event.type !== 'notification' || event.method !== 'account/login/completed') return
     if (event.params.loginId !== active.login.loginId) return
@@ -276,10 +370,8 @@ export class ChatGPTSubscriptionService {
         throw new Error('CHATGPT_SUBSCRIPTION_DEFAULT_MODEL_MISSING')
       }
       await this.writeBackendImpl(active.userId, 'chatgpt')
-      await this.finish(active, {
-        status: 'connected',
-        account: publicAccount(account.account),
-      })
+      const response = await this.connectedResponse(active.userId, account.account, models.data)
+      await this.finish(active, response)
       await this.shutdownRuntimeServiceImpl()
     } catch {
       await this.finish(active, {

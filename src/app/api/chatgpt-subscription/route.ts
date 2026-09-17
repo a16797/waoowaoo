@@ -58,6 +58,27 @@ export const POST = apiHandler(async (request: NextRequest) => {
   if (action === 'logout') {
     return NextResponse.json(await service.logout(auth.session.user.id))
   }
+  if (action === 'configure') {
+    const model = (body as Record<string, unknown>).model
+    const reasoningEffort = (body as Record<string, unknown>).reasoningEffort
+    if (
+      typeof model !== 'string'
+      || model.trim().length === 0
+      || model !== model.trim()
+      || typeof reasoningEffort !== 'string'
+      || reasoningEffort.trim().length === 0
+      || reasoningEffort !== reasoningEffort.trim()
+    ) {
+      throw new ApiError('INVALID_PARAMS', {
+        code: 'CHATGPT_SUBSCRIPTION_SELECTION_REQUIRED',
+        field: 'model',
+      })
+    }
+    return NextResponse.json(await service.configure(auth.session.user.id, {
+      model,
+      reasoningEffort,
+    }))
+  }
   throw new ApiError('INVALID_PARAMS', {
     code: 'CHATGPT_SUBSCRIPTION_ACTION_INVALID',
     field: 'action',

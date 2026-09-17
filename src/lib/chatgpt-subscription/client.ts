@@ -24,10 +24,31 @@ export interface ChatGPTSubscriptionPending {
   userCode: string
 }
 
+export interface ChatGPTSubscriptionReasoningEffort {
+  reasoningEffort: string
+  description: string
+}
+
+export interface ChatGPTSubscriptionModel {
+  model: string
+  displayName: string
+  description: string
+  isDefault: boolean
+  defaultReasoningEffort: string
+  supportedReasoningEfforts: ChatGPTSubscriptionReasoningEffort[]
+}
+
+export interface ChatGPTSubscriptionSelection {
+  model: string
+  reasoningEffort: string
+}
+
 export interface ChatGPTSubscriptionResponse {
   status: ChatGPTSubscriptionStatus
   account?: ChatGPTSubscriptionAccount
   pending?: ChatGPTSubscriptionPending
+  models?: ChatGPTSubscriptionModel[]
+  selection?: ChatGPTSubscriptionSelection
   error?: string
 }
 
@@ -78,6 +99,65 @@ function readPending(value: unknown): ChatGPTSubscriptionPending | undefined | n
   return { loginId, verificationUrl, userCode }
 }
 
+function readReasoningEffort(value: unknown): ChatGPTSubscriptionReasoningEffort | null {
+  if (!isRecord(value)) return null
+  const reasoningEffort = value.reasoningEffort
+  const description = value.description
+  if (
+    typeof reasoningEffort !== 'string'
+    || reasoningEffort.trim().length === 0
+    || typeof description !== 'string'
+  ) return null
+  return { reasoningEffort, description }
+}
+
+function readModels(value: unknown): ChatGPTSubscriptionModel[] | undefined | null {
+  if (value === undefined || value === null) return undefined
+  if (!Array.isArray(value)) return null
+  const models: ChatGPTSubscriptionModel[] = []
+  for (const entry of value) {
+    if (!isRecord(entry) || !Array.isArray(entry.supportedReasoningEfforts)) return null
+    const model = entry.model
+    const displayName = entry.displayName
+    const description = entry.description
+    const isDefault = entry.isDefault
+    const defaultReasoningEffort = entry.defaultReasoningEffort
+    const supportedReasoningEfforts = entry.supportedReasoningEfforts.map(readReasoningEffort)
+    if (
+      typeof model !== 'string'
+      || model.trim().length === 0
+      || typeof displayName !== 'string'
+      || typeof description !== 'string'
+      || typeof isDefault !== 'boolean'
+      || typeof defaultReasoningEffort !== 'string'
+      || supportedReasoningEfforts.some((option) => option === null)
+    ) return null
+    models.push({
+      model,
+      displayName,
+      description,
+      isDefault,
+      defaultReasoningEffort,
+      supportedReasoningEfforts: supportedReasoningEfforts as ChatGPTSubscriptionReasoningEffort[],
+    })
+  }
+  return models
+}
+
+function readSelection(value: unknown): ChatGPTSubscriptionSelection | undefined | null {
+  if (value === undefined || value === null) return undefined
+  if (!isRecord(value)) return null
+  const model = value.model
+  const reasoningEffort = value.reasoningEffort
+  if (
+    typeof model !== 'string'
+    || model.trim().length === 0
+    || typeof reasoningEffort !== 'string'
+    || reasoningEffort.trim().length === 0
+  ) return null
+  return { model, reasoningEffort }
+}
+
 /**
  * Validate and project the public subscription response. Only the fields in the
  * UI contract are copied, so credentials accidentally included by a server
@@ -93,11 +173,15 @@ export function parseChatGPTSubscriptionResponse(value: unknown): ChatGPTSubscri
   }
   const account = readAccount(value.account)
   const pending = readPending(value.pending)
+  const models = readModels(value.models)
+  const selection = readSelection(value.selection)
   const error = readOptionalString(value, 'error')
-  if (account === null || pending === null || error === null) return null
+  if (account === null || pending === null || models === null || selection === null || error === null) return null
   if (status === 'pending' && pending === undefined) return null
   if (account !== undefined) response.account = account
   if (pending !== undefined) response.pending = pending
+  if (models !== undefined) response.models = models
+  if (selection !== undefined) response.selection = selection
   if (error !== undefined) response.error = error
   return response
 }
@@ -121,5 +205,15 @@ export async function postChatGPTSubscriptionAction(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action }),
+  }))
+}
+
+export async function configureChatGPTSubscription(
+  selection: ChatGPTSubscriptionSelection,
+): Promise<ChatGPTSubscriptionResponse> {
+  return readSubscriptionResponse(await apiFetch(CHATGPT_SUBSCRIPTION_API_PATH, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'configure', ...selection }),
   }))
 }

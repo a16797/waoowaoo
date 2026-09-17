@@ -6,8 +6,11 @@ import type {
 } from '@/lib/codex-runtime/runtime-adapter'
 import { resolveReasoningEffort } from '@/lib/ai-exec/reasoning-effort'
 import type { ReasoningEffort } from '@/lib/ai-registry/reasoning-effort'
-import { parseReasoningEffort } from '@/lib/ai-registry/reasoning-effort'
 import { readAssistantBackendForUser } from '@/lib/assistant-backend-server'
+import {
+  readChatGPTModelPreferenceForUser,
+  resolveChatGPTModelSelection,
+} from '@/lib/chatgpt-subscription/model-preference'
 import type {
   RuntimeCredentialScope,
   RuntimeSessionScope,
@@ -287,20 +290,19 @@ export async function resolveAssistantRuntimeModelConfiguration(
     if (input.access.credentialScope !== 'user') {
       throw new Error('CHATGPT_SUBSCRIPTION_CREDENTIAL_SCOPE_MISMATCH')
     }
-    const [account, models, projectProductionContext] = await Promise.all([
+    const [account, models, modelPreference, projectProductionContext] = await Promise.all([
       input.runtime.readAccount(),
       input.runtime.listModels(),
+      readChatGPTModelPreferenceForUser(input.scope.userId),
       readProjectProductionContext(input.scope),
     ])
     if (account.account?.type !== 'chatgpt') {
       throw new Error('CHATGPT_SUBSCRIPTION_NOT_CONNECTED')
     }
-    const selected = models.data.find((model) => model.isDefault && !model.hidden)
+    const selection = resolveChatGPTModelSelection(models.data, modelPreference)
+    const selected = models.data.find((model) => model.model === selection.model && !model.hidden)
     if (!selected) throw new Error('CHATGPT_SUBSCRIPTION_MODEL_UNAVAILABLE')
-    const reasoningEffort = parseReasoningEffort(
-      selected.defaultReasoningEffort,
-      `chatgpt:${selected.model}`,
-    )
+    const reasoningEffort = selection.reasoningEffort
     const sandbox = runtimeSandboxMode()
     const threadContract = ASSISTANT_RUNTIME_STATIC_CONTRACT.thread
     const config = subscriptionRuntimeConfig(

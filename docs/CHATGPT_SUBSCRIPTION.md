@@ -12,7 +12,10 @@ for the local Wao login.
 2. In **ChatGPT subscription**, select **Connect ChatGPT**.
 3. Open the official URL, sign in there, and enter the displayed one-time code.
 4. Return to Wao. The card polls until Codex reports the managed ChatGPT account.
-5. Create or open a project and use the Assistant without an OpenRouter key.
+5. Choose one of the official account-visible models and one of that model's
+   supported reasoning efforts. The official default remains selected until
+   the user saves a different choice.
+6. Create or open a project and use the Assistant without an OpenRouter key.
 
 Device-code login must be enabled in the ChatGPT account's Security settings.
 Passwords, MFA codes, access tokens, and refresh tokens never pass through the
@@ -33,8 +36,11 @@ dedicated runtime data root.
 - The runtime is stopped after a settled turn; credentials and native thread
   state remain available for the next turn.
 
-The database stores only `assistantBackend` (`gateway` or `chatgpt`). OAuth
-tokens are never stored in the database, returned by an HTTP route, or logged.
+The database stores `assistantBackend` (`gateway` or `chatgpt`) plus the chosen
+official model id and reasoning effort. OAuth tokens are never stored in the
+database, returned by an HTTP route, or logged. The server validates every
+saved choice against the current account's `model/list` response; hidden,
+missing, and unsupported values fail closed.
 
 ## Local deployment layout
 
@@ -55,8 +61,8 @@ Worker slot with `scripts/temporal/worker-rollout.sh`, then replace the Web app.
 Keep the previous Worker running until Temporal reports it drained.
 
 Rollback selects the previous Temporal Worker version and replaces the Web app
-with the previously recorded image. The additive `assistantBackend` column is
-safe to leave in place; rollback does not delete data or volumes.
+with the previously recorded image. The additive assistant preference columns
+are safe to leave in place; rollback does not delete data or volumes.
 
 ## Verification
 

@@ -146,9 +146,11 @@ function createFakeRuntime(options: {
 function createService(options: {
   readonly runtimes: Map<string, FakeRuntime>
   readonly backend?: Map<string, 'gateway' | 'chatgpt'>
+  readonly preferences?: Map<string, { model: string | null; reasoningEffort: string | null }>
   readonly openRuntime?: (userId: string) => Promise<ChatGPTSubscriptionRuntime>
 }) {
   const backend = options.backend ?? new Map<string, 'gateway' | 'chatgpt'>()
+  const preferences = options.preferences ?? new Map()
   const opened = vi.fn(async (userId: string) => {
     if (options.openRuntime) return await options.openRuntime(userId)
     const fake = options.runtimes.get(userId)
@@ -163,6 +165,12 @@ function createService(options: {
   const writeBackend = vi.fn(async (userId: string, value: 'gateway' | 'chatgpt') => {
     backend.set(userId, value)
   })
+  const writeModelPreference = vi.fn(async (
+    userId: string,
+    value: { readonly model: string; readonly reasoningEffort: string },
+  ) => {
+    preferences.set(userId, value)
+  })
   const shutdown = vi.fn(async () => undefined)
   return {
     runtimes: options.runtimes,
@@ -170,12 +178,19 @@ function createService(options: {
     opened,
     closed,
     writeBackend,
+    writeModelPreference,
+    preferences,
     shutdown,
     service: new ChatGPTSubscriptionService({
       openRuntime: opened,
       closeRuntime: closed,
       readBackend: async (userId) => backend.get(userId) ?? 'gateway',
       writeBackend,
+      readModelPreference: async (userId) => preferences.get(userId) ?? {
+        model: null,
+        reasoningEffort: null,
+      },
+      writeModelPreference,
       shutdownRuntimeService: shutdown,
     }),
   }
@@ -227,9 +242,19 @@ describe('ChatGPTSubscriptionService', () => {
       params: { loginId: 'login-user-1', success: true, error: null },
     })
     await vi.waitFor(() => expect(harness.writeBackend).toHaveBeenCalledWith('user-1', 'chatgpt'))
+    await vi.waitFor(() => expect(harness.closed).toHaveBeenCalledOnce())
     expect(await harness.service.read('user-1')).toEqual({
       status: 'connected',
       account: { email: 'person@example.com', planType: 'plus' },
+      models: [{
+        model: 'gpt-5',
+        displayName: 'GPT-5',
+        description: 'test model',
+        isDefault: true,
+        defaultReasoningEffort: 'medium',
+        supportedReasoningEfforts: [{ reasoningEffort: 'medium', description: 'Balanced' }],
+      }],
+      selection: { model: 'gpt-5', reasoningEffort: 'medium' },
     })
     expect(fake.readAccount).toHaveBeenCalledWith({ refreshToken: true })
     expect(fake.listModels).toHaveBeenCalledWith({ includeHidden: false })
@@ -312,6 +337,39 @@ describe('ChatGPTSubscriptionService', () => {
     expect(harness.writeBackend).toHaveBeenCalledWith('user-1', 'chatgpt')
     expect(backend.get('user-1')).toBe('chatgpt')
     expect(harness.shutdown).toHaveBeenCalledOnce()
+  })
+
+  it('validates and saves a visible model selection before restarting the runtime service', async () => {
+    const fake = createFakeRuntime({ userId: 'user-1', account: DEFAULT_ACCOUNT })
+    const harness = createService({ runtimes: new Map([['user-1', fake]]) })
+
+    await expect(harness.service.configure('user-1', {
+      model: 'gpt-5',
+      reasoningEffort: 'medium',
+    })).resolves.toMatchObject({
+      status: 'connected',
+      selection: { model: 'gpt-5', reasoningEffort: 'medium' },
+    })
+    expect(harness.writeModelPreference).toHaveBeenCalledWith('user-1', {
+      model: 'gpt-5',
+      reasoningEffort: 'medium',
+    })
+    expect(harness.preferences.get('user-1')).toEqual({
+      model: 'gpt-5',
+      reasoningEffort: 'medium',
+    })
+    expect(harness.shutdown).toHaveBeenCalledOnce()
+
+    const second = createFakeRuntime({ userId: 'user-1', account: DEFAULT_ACCOUNT })
+    harness.runtimes.set('user-1', second)
+    await expect(harness.service.configure('user-1', {
+      model: 'hidden-or-missing',
+      reasoningEffort: 'medium',
+    })).resolves.toEqual({
+      status: 'error',
+      error: 'CHATGPT_SUBSCRIPTION_SELECTION_INVALID',
+    })
+    expect(harness.writeModelPreference).toHaveBeenCalledTimes(1)
   })
 
   it('does not expose runtime errors or secrets when the user lease is busy', async () => {

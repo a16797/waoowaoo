@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  configureChatGPTSubscription,
   getChatGPTSubscription,
   parseChatGPTSubscriptionResponse,
   postChatGPTSubscriptionAction,
@@ -18,6 +19,37 @@ describe('ChatGPT subscription client', () => {
     })).toEqual({
       status: 'connected',
       account: { email: 'user@example.com', planType: 'plus' },
+    })
+  })
+
+  it('accepts a public model catalog and selected reasoning effort', () => {
+    expect(parseChatGPTSubscriptionResponse({
+      status: 'connected',
+      models: [{
+        model: 'gpt-test',
+        displayName: 'GPT Test',
+        description: 'Test model',
+        isDefault: true,
+        defaultReasoningEffort: 'medium',
+        supportedReasoningEfforts: [
+          { reasoningEffort: 'medium', description: 'Balanced' },
+        ],
+        secret: 'strip-me',
+      }],
+      selection: { model: 'gpt-test', reasoningEffort: 'medium', token: 'strip-me' },
+    })).toEqual({
+      status: 'connected',
+      models: [{
+        model: 'gpt-test',
+        displayName: 'GPT Test',
+        description: 'Test model',
+        isDefault: true,
+        defaultReasoningEffort: 'medium',
+        supportedReasoningEfforts: [
+          { reasoningEffort: 'medium', description: 'Balanced' },
+        ],
+      }],
+      selection: { model: 'gpt-test', reasoningEffort: 'medium' },
     })
   })
 
@@ -44,12 +76,21 @@ describe('ChatGPT subscription client', () => {
 
     await expect(getChatGPTSubscription()).resolves.toEqual({ status: 'disconnected' })
     await expect(postChatGPTSubscriptionAction('start')).resolves.toEqual({ status: 'disconnected' })
+    await expect(configureChatGPTSubscription({
+      model: 'gpt-test',
+      reasoningEffort: 'high',
+    })).resolves.toEqual({ status: 'disconnected' })
 
-    expect(calls).toHaveLength(2)
+    expect(calls).toHaveLength(3)
     expect(calls[0]?.input).toBe('/api/chatgpt-subscription')
     expect(calls[0]?.init).toMatchObject({ headers: expect.any(Headers) })
     expect(new Headers(calls[0]?.init?.headers).get('Accept-Language')).toBe('zh')
     expect(calls[1]?.init).toMatchObject({ method: 'POST' })
     expect(JSON.parse(String(calls[1]?.init?.body))).toEqual({ action: 'start' })
+    expect(JSON.parse(String(calls[2]?.init?.body))).toEqual({
+      action: 'configure',
+      model: 'gpt-test',
+      reasoningEffort: 'high',
+    })
   })
 })
