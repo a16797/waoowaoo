@@ -77,7 +77,7 @@ selection, the local instance was switched to the source-development overlay on
 - Local source-development workflow commit: `719b51e6537c`
 - Cached dependency image: `waoowaoo-development:51714129877d871b`
 - Web command: `npm run dev:next`
-- Current Worker command: `npm run dev:temporal-worker`
+- Current Worker command: `npm run start:temporal-worker`
 - Source bind for both services: `D:\02code\waoowaoo` to `/app`
 - Current Worker Build ID retained: `chatgpt-280f2db12ffd-green`
 - HTTPS readback: `https://localhost:1443/zh` returned HTTP 200
@@ -85,8 +85,10 @@ selection, the local instance was switched to the source-development overlay on
 - Model-selection targeted tests: 4 files, 21 tests
 
 The second development start explicitly skipped Docker build because the
-dependency fingerprint was unchanged. Ordinary source edits now use Next.js
-hot reload or the Worker watcher; only dependency/container changes need a new
+dependency fingerprint was unchanged. Web/API source edits use Next.js hot
+reload; Worker/runtime edits require a fast `start` rerun but no image build.
+Forced polling was removed and CPU allocations were bounded after it saturated
+WSL on the Windows bind mount. Only dependency/container changes need a new
 dependency image. The authenticated browser-control bridge was unavailable
 during final UI readback, so visual confirmation of the two selectors remains
 an operator-browser check rather than being inferred from tests.

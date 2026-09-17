@@ -146,8 +146,9 @@ pwsh -File scripts/local-source-dev.ps1 start
 The command keeps the existing Compose project, database, object storage,
 Temporal namespace, application data, logs, and Codex authorization root. It
 replaces only Web and the selected current Worker with source-mounted
-development processes. Next.js hot reloads Web/API changes, and `tsx watch`
-restarts the Worker after runtime changes.
+development processes. Next.js hot reloads Web/API changes. To keep Windows
+Docker responsive, the Worker does not scan the whole bind mount; run `start`
+again after changing Worker/runtime code.
 
 The dependency image is named from a fingerprint of the lockfiles, Dockerfile,
 and development entrypoint. Ordinary source edits therefore skip Docker build.
@@ -159,6 +160,7 @@ pwsh -File scripts/local-source-dev.ps1 rebuild
 ```
 
 Use `status` for a non-streaming health view and `logs` for the live Web/Worker
-logs. This mode is only for the local development installation. A final
-production release still uses a content-addressed image and the blue/green
-Worker rollout.
+logs. Web uses the Webpack development server without forced polling, and the
+development Web/Worker services have bounded CPU allocations. This mode is only
+for the local development installation. A final production release still uses
+a content-addressed image and the blue/green Worker rollout.
