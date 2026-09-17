@@ -104,6 +104,7 @@ tmp/
 docs/**
 !docs/INSTALL.md
 !docs/CHATGPT_SUBSCRIPTION.md
+!docs/CHATGPT_SUBSCRIPTION_ACCEPTANCE.md
 !docs/architecture/
 !docs/architecture/**
 /artifacts/browser-security/
