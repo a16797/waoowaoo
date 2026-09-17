@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import Navbar from '@/components/Navbar'
 import ApiConfigTab from './components/ApiConfigTab'
+import ChatGPTSubscriptionCard from './components/ChatGPTSubscriptionCard'
 import ProfileSidebar, { type ProfileSectionItem } from './components/ProfileSidebar'
 import type {
   ProfileBalanceSummary,
@@ -311,51 +312,55 @@ function ProfilePageContent() {
           />
 
           <div className="min-w-0 flex-1">
-            {deploymentFeatures === null ? (
-              <div className="glass-surface-elevated flex min-h-64 items-center justify-center text-sm text-[var(--glass-text-secondary)]">
-                {tc('loading')}
-              </div>
-            ) : activeSection === 'security' ? (
-              <div className="glass-surface-elevated overflow-hidden">
-                <AccountSecurityTab
-                  enablePasswordAuth={deploymentFeatures.enablePasswordAuth}
-                  showGoogleOAuth={deploymentFeatures.showGoogleOAuth}
-                  showWechatOfficialAuth={deploymentFeatures.showWechatOfficialAuth}
+            <div className="space-y-6">
+              <ChatGPTSubscriptionCard />
+
+              {deploymentFeatures === null ? (
+                <div className="glass-surface-elevated flex min-h-64 items-center justify-center text-sm text-[var(--glass-text-secondary)]">
+                  {tc('loading')}
+                </div>
+              ) : activeSection === 'security' ? (
+                <div className="glass-surface-elevated overflow-hidden">
+                  <AccountSecurityTab
+                    enablePasswordAuth={deploymentFeatures.enablePasswordAuth}
+                    showGoogleOAuth={deploymentFeatures.showGoogleOAuth}
+                    showWechatOfficialAuth={deploymentFeatures.showWechatOfficialAuth}
+                  />
+                </div>
+              ) : activeSection === 'apiConfig' && deploymentFeatures.showApiConfig ? (
+                <div className="glass-surface-elevated overflow-hidden">
+                  <ApiConfigTab />
+                </div>
+              ) : activeSection === 'overview' && showBilling ? (
+                <ProfileOverviewSection
+                  balance={balance}
+                  transactions={transactions}
+                  timeZone={userTimeZone}
+                  showUpgrade={showRecharge}
+                  paymentNotice={paymentNotice}
+                  onViewAllTransactions={() => handleSectionChange('billing')}
                 />
-              </div>
-            ) : activeSection === 'apiConfig' && deploymentFeatures.showApiConfig ? (
-              <div className="glass-surface-elevated overflow-hidden">
-                <ApiConfigTab />
-              </div>
-            ) : activeSection === 'overview' && showBilling ? (
-              <ProfileOverviewSection
-                balance={balance}
-                transactions={transactions}
-                timeZone={userTimeZone}
-                showUpgrade={showRecharge}
-                paymentNotice={paymentNotice}
-                onViewAllTransactions={() => handleSectionChange('billing')}
-              />
-            ) : activeSection === 'billing' && showBilling ? (
-              <ProfileBillingSection
-                transactions={transactions}
-                projectCosts={projectCosts}
-                totalProjectCost={totalProjectCost}
-                timeZone={userTimeZone}
-                currency={balance?.currency}
-                onLoadProjectDetails={loadProjectCostDetails}
-                onRefresh={() => {
-                  void loadBalance()
-                  void loadTransactions()
-                  void loadProjectCosts()
-                }}
-              />
-            ) : (
-              <div className="glass-surface-elevated flex min-h-64 flex-col items-center justify-center px-6 py-16 text-center">
-                <AppIcon name="receipt" className="mb-4 h-12 w-12 text-[var(--glass-text-tertiary)]" />
-                <p className="text-base font-semibold text-[var(--glass-text-primary)]">{noBillingText}</p>
-              </div>
-            )}
+              ) : activeSection === 'billing' && showBilling ? (
+                <ProfileBillingSection
+                  transactions={transactions}
+                  projectCosts={projectCosts}
+                  totalProjectCost={totalProjectCost}
+                  timeZone={userTimeZone}
+                  currency={balance?.currency}
+                  onLoadProjectDetails={loadProjectCostDetails}
+                  onRefresh={() => {
+                    void loadBalance()
+                    void loadTransactions()
+                    void loadProjectCosts()
+                  }}
+                />
+              ) : (
+                <div className="glass-surface-elevated flex min-h-64 flex-col items-center justify-center px-6 py-16 text-center">
+                  <AppIcon name="receipt" className="mb-4 h-12 w-12 text-[var(--glass-text-tertiary)]" />
+                  <p className="text-base font-semibold text-[var(--glass-text-primary)]">{noBillingText}</p>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </main>
