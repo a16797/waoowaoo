@@ -33,6 +33,7 @@ const BWRAP_DOCKER_CAPABILITIES = [
 export type DockerRuntimeContainerOptions = {
   readonly image: string
   readonly networkName: string
+  readonly subscriptionNetworkName: string
   readonly clientInfo: RuntimeClientInfo
   readonly initializeCapabilities: RuntimeInitializeCapabilities
   readonly cpuLimit: number
@@ -90,6 +91,9 @@ export class DockerRuntimeContainerAdapter implements RuntimeContainerAdapter {
     const runtimeSkillsDirectory = path.join(workspaceDirectory, '.agents', 'skills')
     const containerName = `wao-codex-${scopeId.slice(0, 20)}-${randomUUID().slice(0, 8)}`
     const environment = normalizeRuntimeScopedEnvironment(request.environment)
+    const networkName = request.credentialScope === 'user'
+      ? this.options.subscriptionNetworkName
+      : this.options.networkName
     const dockerProcessEnvironment = {
       ...(this.options.processEnvironment ?? process.env),
       ...environment,
@@ -107,7 +111,7 @@ export class DockerRuntimeContainerAdapter implements RuntimeContainerAdapter {
       '--label',
       `${OWNER_LABEL}=${ownerHash}`,
       '--network',
-      this.options.networkName,
+      networkName,
       '--cpus',
       String(this.options.cpuLimit),
       '--memory',
@@ -230,6 +234,9 @@ function validateOptions(options: DockerRuntimeContainerOptions): void {
   }
   if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u.test(options.networkName)) {
     throw new Error('CODEX_DOCKER_RUNTIME_NETWORK_INVALID')
+  }
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u.test(options.subscriptionNetworkName)) {
+    throw new Error('CODEX_DOCKER_RUNTIME_SUBSCRIPTION_NETWORK_INVALID')
   }
   if (!Number.isFinite(options.cpuLimit) || options.cpuLimit <= 0) {
     throw new Error('CODEX_DOCKER_RUNTIME_CPU_LIMIT_INVALID')

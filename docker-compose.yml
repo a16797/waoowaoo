@@ -410,6 +410,7 @@ services:
       CODEX_RUNTIME_IDLE_TIMEOUT_MS: "${CODEX_RUNTIME_IDLE_TIMEOUT_MS:-900000}"
       CODEX_RUNTIME_IMAGE: "${CODEX_RUNTIME_IMAGE:-ghcr.io/waooai/waoowaoo-codex-runtime@sha256:0000000000000000000000000000000000000000000000000000000000000000}"
       CODEX_RUNTIME_NETWORK: "${COMPOSE_PROJECT_NAME:-waoowaoo}_codex-runtime"
+      CODEX_RUNTIME_SUBSCRIPTION_NETWORK: "${COMPOSE_PROJECT_NAME:-waoowaoo}_codex-subscription"
       CODEX_RUNTIME_CPU_LIMIT: "${CODEX_RUNTIME_CPU_LIMIT:-2}"
       CODEX_RUNTIME_MEMORY_BYTES: "${CODEX_RUNTIME_MEMORY_BYTES:-2147483648}"
       CODEX_RUNTIME_PIDS_LIMIT: "${CODEX_RUNTIME_PIDS_LIMIT:-256}"
@@ -429,6 +430,7 @@ services:
     networks:
       - default
       - codex-runtime
+      - codex-subscription
     depends_on:
       mysql:
         condition: service_healthy
@@ -477,3 +479,5 @@ networks:
   codex-runtime:
     name: "${COMPOSE_PROJECT_NAME:-waoowaoo}_codex-runtime"
     internal: true
+  codex-subscription:
+    name: "${COMPOSE_PROJECT_NAME:-waoowaoo}_codex-subscription"

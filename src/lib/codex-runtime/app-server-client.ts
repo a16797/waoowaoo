@@ -2,12 +2,27 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface, type Interface as ReadlineInterface } from 'node:readline'
 import type {
   RuntimeAdapter,
+  RuntimeAccount,
+  RuntimeAccountLoginCancelParams,
+  RuntimeAccountLoginCancelResponse,
+  RuntimeAccountLoginStartParams,
+  RuntimeAccountLoginStartResponse,
+  RuntimeAccountPlanType,
+  RuntimeAccountReadParams,
+  RuntimeAccountReadResponse,
   RuntimeApprovalPolicy,
   RuntimeClientInfo,
   RuntimeEvent,
   RuntimeEventListener,
   RuntimeInitializeCapabilities,
   RuntimeInitializeResult,
+  RuntimeModel,
+  RuntimeModelAvailabilityNux,
+  RuntimeModelListParams,
+  RuntimeModelListResponse,
+  RuntimeModelReasoningEffortOption,
+  RuntimeModelServiceTier,
+  RuntimeModelUpgradeInfo,
   RuntimeJsonObject,
   RuntimeJsonValue,
   RuntimeRequestId,
@@ -200,6 +215,207 @@ function parseSkill(value: unknown): RuntimeSkillMetadata {
   }
 }
 
+function parseAccountPlanType(value: unknown): RuntimeAccountPlanType {
+  if (
+    value === 'free'
+    || value === 'go'
+    || value === 'plus'
+    || value === 'pro'
+    || value === 'prolite'
+    || value === 'team'
+    || value === 'self_serve_business_usage_based'
+    || value === 'business'
+    || value === 'ent26'
+    || value === 'enterprise_cbp_usage_based'
+    || value === 'enterprise'
+    || value === 'edu'
+    || value === 'unknown'
+  ) return value
+  throw new CodexAppServerProtocolError('ACCOUNT_PLAN_TYPE_INVALID')
+}
+
+function parseAccount(value: unknown): RuntimeAccount {
+  const raw = requireJsonObject(value, 'ACCOUNT_INVALID')
+  if (raw.type === 'apiKey') {
+    assertOnlyKeys(raw, ['type'], 'ACCOUNT_API_KEY_FIELDS_INVALID')
+    return { type: 'apiKey' }
+  }
+  if (raw.type === 'chatgpt') {
+    assertOnlyKeys(raw, ['type', 'email', 'planType'], 'ACCOUNT_CHATGPT_FIELDS_INVALID')
+    if (raw.email !== null && raw.email !== undefined) requireString(raw.email, 'ACCOUNT_EMAIL_INVALID')
+    return {
+      type: 'chatgpt',
+      email: raw.email === null ? null : requireString(raw.email, 'ACCOUNT_EMAIL_INVALID'),
+      planType: parseAccountPlanType(raw.planType),
+    }
+  }
+  if (raw.type === 'amazonBedrock') {
+    assertOnlyKeys(raw, ['type', 'usesCodexManagedCredentials'], 'ACCOUNT_BEDROCK_FIELDS_INVALID')
+    return {
+      type: 'amazonBedrock',
+      usesCodexManagedCredentials: requireBoolean(
+        raw.usesCodexManagedCredentials,
+        'ACCOUNT_BEDROCK_MANAGED_CREDENTIALS_INVALID',
+      ),
+    }
+  }
+  throw new CodexAppServerProtocolError('ACCOUNT_TYPE_INVALID')
+}
+
+function parseAccountReadResponse(value: unknown): RuntimeAccountReadResponse {
+  const raw = requireJsonObject(value, 'ACCOUNT_READ_RESPONSE_INVALID')
+  assertOnlyKeys(raw, ['account', 'requiresOpenaiAuth'], 'ACCOUNT_READ_RESPONSE_FIELDS_INVALID')
+  return {
+    account: raw.account === null ? null : parseAccount(raw.account),
+    requiresOpenAiAuth: requireBoolean(raw.requiresOpenaiAuth, 'ACCOUNT_READ_REQUIRES_AUTH_INVALID'),
+  }
+}
+
+function parseAccountLoginStartResponse(value: unknown): RuntimeAccountLoginStartResponse {
+  const raw = requireJsonObject(value, 'ACCOUNT_LOGIN_START_RESPONSE_INVALID')
+  assertOnlyKeys(
+    raw,
+    ['type', 'loginId', 'verificationUrl', 'userCode'],
+    'ACCOUNT_LOGIN_START_RESPONSE_FIELDS_INVALID',
+  )
+  if (raw.type !== 'chatgptDeviceCode') {
+    throw new CodexAppServerProtocolError('ACCOUNT_LOGIN_START_RESPONSE_TYPE_INVALID')
+  }
+  return {
+    type: 'chatgptDeviceCode',
+    loginId: requireString(raw.loginId, 'ACCOUNT_LOGIN_START_RESPONSE_ID_INVALID'),
+    verificationUrl: requireString(raw.verificationUrl, 'ACCOUNT_LOGIN_START_RESPONSE_URL_INVALID'),
+    userCode: requireString(raw.userCode, 'ACCOUNT_LOGIN_START_RESPONSE_CODE_INVALID'),
+  }
+}
+
+function parseAccountLoginCancelResponse(value: unknown): RuntimeAccountLoginCancelResponse {
+  const raw = requireJsonObject(value, 'ACCOUNT_LOGIN_CANCEL_RESPONSE_INVALID')
+  assertOnlyKeys(raw, ['status'], 'ACCOUNT_LOGIN_CANCEL_RESPONSE_FIELDS_INVALID')
+  if (raw.status !== 'canceled' && raw.status !== 'notFound') {
+    throw new CodexAppServerProtocolError('ACCOUNT_LOGIN_CANCEL_RESPONSE_STATUS_INVALID')
+  }
+  return { status: raw.status }
+}
+
+function parseModelReasoningEffortOption(value: unknown): RuntimeModelReasoningEffortOption {
+  const raw = requireJsonObject(value, 'MODEL_REASONING_EFFORT_OPTION_INVALID')
+  assertOnlyKeys(raw, ['reasoningEffort', 'description'], 'MODEL_REASONING_EFFORT_OPTION_FIELDS_INVALID')
+  return {
+    reasoningEffort: requireString(raw.reasoningEffort, 'MODEL_REASONING_EFFORT_INVALID'),
+    description: requireString(raw.description, 'MODEL_REASONING_EFFORT_DESCRIPTION_INVALID'),
+  }
+}
+
+function parseModelAvailabilityNux(value: unknown): RuntimeModelAvailabilityNux {
+  const raw = requireJsonObject(value, 'MODEL_AVAILABILITY_NUX_INVALID')
+  assertOnlyKeys(raw, ['message'], 'MODEL_AVAILABILITY_NUX_FIELDS_INVALID')
+  return { message: requireString(raw.message, 'MODEL_AVAILABILITY_NUX_MESSAGE_INVALID') }
+}
+
+function parseModelUpgradeInfo(value: unknown): RuntimeModelUpgradeInfo {
+  const raw = requireJsonObject(value, 'MODEL_UPGRADE_INFO_INVALID')
+  assertOnlyKeys(
+    raw,
+    ['model', 'upgradeCopy', 'modelLink', 'migrationMarkdown'],
+    'MODEL_UPGRADE_INFO_FIELDS_INVALID',
+  )
+  for (const key of ['upgradeCopy', 'modelLink', 'migrationMarkdown']) {
+    if (raw[key] !== null && raw[key] !== undefined) requireString(raw[key], `MODEL_UPGRADE_INFO_${key.toUpperCase()}_INVALID`)
+  }
+  return {
+    model: requireString(raw.model, 'MODEL_UPGRADE_INFO_MODEL_INVALID'),
+    upgradeCopy: raw.upgradeCopy === null ? null : requireString(raw.upgradeCopy, 'MODEL_UPGRADE_INFO_UPGRADE_COPY_INVALID'),
+    modelLink: raw.modelLink === null ? null : requireString(raw.modelLink, 'MODEL_UPGRADE_INFO_MODEL_LINK_INVALID'),
+    migrationMarkdown: raw.migrationMarkdown === null
+      ? null
+      : requireString(raw.migrationMarkdown, 'MODEL_UPGRADE_INFO_MIGRATION_MARKDOWN_INVALID'),
+  }
+}
+
+function parseModelServiceTier(value: unknown): RuntimeModelServiceTier {
+  const raw = requireJsonObject(value, 'MODEL_SERVICE_TIER_INVALID')
+  assertOnlyKeys(raw, ['id', 'name', 'description'], 'MODEL_SERVICE_TIER_FIELDS_INVALID')
+  return {
+    id: requireString(raw.id, 'MODEL_SERVICE_TIER_ID_INVALID'),
+    name: requireString(raw.name, 'MODEL_SERVICE_TIER_NAME_INVALID'),
+    description: requireString(raw.description, 'MODEL_SERVICE_TIER_DESCRIPTION_INVALID'),
+  }
+}
+
+function parseModel(value: unknown): RuntimeModel {
+  const raw = requireJsonObject(value, 'MODEL_INVALID')
+  assertOnlyKeys(
+    raw,
+    [
+      'id',
+      'model',
+      'upgrade',
+      'upgradeInfo',
+      'availabilityNux',
+      'displayName',
+      'description',
+      'hidden',
+      'supportedReasoningEfforts',
+      'defaultReasoningEffort',
+      'inputModalities',
+      'supportsPersonality',
+      'additionalSpeedTiers',
+      'serviceTiers',
+      'defaultServiceTier',
+      'isDefault',
+    ],
+    'MODEL_FIELDS_INVALID',
+  )
+  if (!Array.isArray(raw.supportedReasoningEfforts)) throw new CodexAppServerProtocolError('MODEL_REASONING_EFFORTS_INVALID')
+  if (!Array.isArray(raw.inputModalities)) throw new CodexAppServerProtocolError('MODEL_INPUT_MODALITIES_INVALID')
+  if (!Array.isArray(raw.additionalSpeedTiers)) throw new CodexAppServerProtocolError('MODEL_SPEED_TIERS_INVALID')
+  if (!Array.isArray(raw.serviceTiers)) throw new CodexAppServerProtocolError('MODEL_SERVICE_TIERS_INVALID')
+  const inputModalities = raw.inputModalities.map((modality) => {
+    if (modality !== 'text' && modality !== 'image' && modality !== 'audio') {
+      throw new CodexAppServerProtocolError('MODEL_INPUT_MODALITY_INVALID')
+    }
+    return modality
+  })
+  if (raw.upgrade !== null && raw.upgrade !== undefined) requireString(raw.upgrade, 'MODEL_UPGRADE_INVALID')
+  if (raw.defaultServiceTier !== null && raw.defaultServiceTier !== undefined) {
+    requireString(raw.defaultServiceTier, 'MODEL_DEFAULT_SERVICE_TIER_INVALID')
+  }
+  return {
+    id: requireString(raw.id, 'MODEL_ID_INVALID'),
+    model: requireString(raw.model, 'MODEL_MODEL_INVALID'),
+    upgrade: raw.upgrade === null ? null : requireString(raw.upgrade, 'MODEL_UPGRADE_INVALID'),
+    upgradeInfo: raw.upgradeInfo === null ? null : parseModelUpgradeInfo(raw.upgradeInfo),
+    availabilityNux: raw.availabilityNux === null ? null : parseModelAvailabilityNux(raw.availabilityNux),
+    displayName: requireString(raw.displayName, 'MODEL_DISPLAY_NAME_INVALID'),
+    description: requireString(raw.description, 'MODEL_DESCRIPTION_INVALID'),
+    hidden: requireBoolean(raw.hidden, 'MODEL_HIDDEN_INVALID'),
+    supportedReasoningEfforts: raw.supportedReasoningEfforts.map(parseModelReasoningEffortOption),
+    defaultReasoningEffort: requireString(raw.defaultReasoningEffort, 'MODEL_DEFAULT_REASONING_EFFORT_INVALID'),
+    inputModalities,
+    supportsPersonality: requireBoolean(raw.supportsPersonality, 'MODEL_SUPPORTS_PERSONALITY_INVALID'),
+    additionalSpeedTiers: raw.additionalSpeedTiers.map((tier) => requireString(tier, 'MODEL_SPEED_TIER_INVALID')),
+    serviceTiers: raw.serviceTiers.map(parseModelServiceTier),
+    defaultServiceTier: raw.defaultServiceTier === null
+      ? null
+      : requireString(raw.defaultServiceTier, 'MODEL_DEFAULT_SERVICE_TIER_INVALID'),
+    isDefault: requireBoolean(raw.isDefault, 'MODEL_IS_DEFAULT_INVALID'),
+  }
+}
+
+function parseModelListResponse(value: unknown): RuntimeModelListResponse {
+  const raw = requireJsonObject(value, 'MODEL_LIST_RESPONSE_INVALID')
+  assertOnlyKeys(raw, ['data', 'nextCursor'], 'MODEL_LIST_RESPONSE_FIELDS_INVALID')
+  if (!Array.isArray(raw.data)) throw new CodexAppServerProtocolError('MODEL_LIST_RESPONSE_DATA_INVALID')
+  if (raw.nextCursor !== null && raw.nextCursor !== undefined) {
+    requireString(raw.nextCursor, 'MODEL_LIST_RESPONSE_CURSOR_INVALID')
+  }
+  return {
+    data: raw.data.map(parseModel),
+    nextCursor: raw.nextCursor === null ? null : requireString(raw.nextCursor, 'MODEL_LIST_RESPONSE_CURSOR_INVALID'),
+  }
+}
+
 function parseSkillsListEntry(value: unknown): RuntimeSkillsListEntry {
   if (!isRecord(value)) throw new CodexAppServerProtocolError('SKILLS_LIST_ENTRY_INVALID')
   assertOnlyKeys(value, ['cwd', 'skills', 'errors'], 'SKILLS_LIST_ENTRY_FIELDS_INVALID')
@@ -355,6 +571,68 @@ export class CodexAppServerClient implements RuntimeAdapter {
       this.initializePromise = null
       throw error
     }
+  }
+
+  async readAccount(params: RuntimeAccountReadParams = {}): Promise<RuntimeAccountReadResponse> {
+    await this.requireInitialized()
+    const requestParams: RuntimeJsonObject = {}
+    putOptional(requestParams, 'refreshToken', params.refreshToken)
+    const response = await this.request('account/read', requestParams)
+    return this.parseProtocolResponse(() => parseAccountReadResponse(response))
+  }
+
+  async startAccountLogin(
+    params: RuntimeAccountLoginStartParams = { type: 'chatgptDeviceCode' },
+  ): Promise<RuntimeAccountLoginStartResponse> {
+    await this.requireInitialized()
+    if (params.type !== 'chatgptDeviceCode') {
+      throw new Error('CODEX_RUNTIME_DEVICE_CODE_LOGIN_REQUIRED')
+    }
+    const response = await this.request('account/login/start', { type: 'chatgptDeviceCode' })
+    return this.parseProtocolResponse(() => parseAccountLoginStartResponse(response))
+  }
+
+  async cancelAccountLogin(params: RuntimeAccountLoginCancelParams): Promise<RuntimeAccountLoginCancelResponse> {
+    await this.requireInitialized()
+    const response = await this.request('account/login/cancel', {
+      loginId: requireString(params.loginId, 'ACCOUNT_LOGIN_CANCEL_ID_INVALID'),
+    })
+    return this.parseProtocolResponse(() => parseAccountLoginCancelResponse(response))
+  }
+
+  async logoutAccount(): Promise<void> {
+    await this.requireInitialized()
+    const response = await this.request('account/logout', {})
+    this.parseProtocolResponse(() => {
+      const result = requireJsonObject(response, 'ACCOUNT_LOGOUT_RESPONSE_INVALID')
+      if (Object.keys(result).length !== 0) {
+        throw new CodexAppServerProtocolError('ACCOUNT_LOGOUT_RESPONSE_NOT_EMPTY')
+      }
+    })
+  }
+
+  async listModels(params: RuntimeModelListParams = {}): Promise<RuntimeModelListResponse> {
+    await this.requireInitialized()
+    const requestParams: RuntimeJsonObject = {}
+    putOptional(
+      requestParams,
+      'cursor',
+      params.cursor === null
+        ? null
+        : params.cursor === undefined
+          ? undefined
+          : requireString(params.cursor, 'MODEL_LIST_CURSOR_INVALID'),
+    )
+    if (params.limit !== undefined && params.limit !== null) {
+      const limit = requireSafeInteger(params.limit, 'MODEL_LIST_LIMIT_INVALID')
+      if (limit < 0 || limit > 4_294_967_295) throw new Error('MODEL_LIST_LIMIT_OUT_OF_RANGE')
+      requestParams.limit = limit
+    } else if (params.limit === null) {
+      requestParams.limit = null
+    }
+    putOptional(requestParams, 'includeHidden', params.includeHidden)
+    const response = await this.request('model/list', requestParams)
+    return this.parseProtocolResponse(() => parseModelListResponse(response))
   }
 
   async startThread(params: RuntimeThreadStartParams): Promise<RuntimeThread> {

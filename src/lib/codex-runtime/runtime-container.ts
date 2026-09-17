@@ -1,4 +1,5 @@
 import type { RuntimeAdapter } from './runtime-adapter'
+import type { RuntimeCredentialScope } from './runtime-session-manager'
 
 export type RuntimeContainerMaterialization = {
   readonly hostWorkspaceDirectory: string
@@ -8,6 +9,7 @@ export type RuntimeContainerMaterialization = {
 export type RuntimeContainerLaunchRequest = {
   readonly scopeId: string
   readonly ownerToken: string
+  readonly credentialScope?: RuntimeCredentialScope
   readonly materialization: RuntimeContainerMaterialization
   readonly environment: Readonly<Record<string, string>>
 }

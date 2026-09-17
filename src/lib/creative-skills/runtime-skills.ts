@@ -146,6 +146,7 @@ async function buildRuntimeSkill(skill: CreativeRuntimeSkillDefinition): Promise
 export async function materializeCreativeRuntimeConfiguration(
   codexHomeDirectory: string,
   runtimeSkillsDirectory: string,
+  options: { readonly chatgptAuth?: boolean } = {},
 ): Promise<void> {
   const skillsDirectory = runtimeSkillsDirectory
   await mkdir(skillsDirectory, { recursive: true, mode: 0o700 })
@@ -187,6 +188,11 @@ export async function materializeCreativeRuntimeConfiguration(
     writeFile(
       path.join(codexHomeDirectory, 'config.toml'),
       [
+        ...(options.chatgptAuth ? [
+          'forced_login_method = "chatgpt"',
+          'cli_auth_credentials_store = "file"',
+          '',
+        ] : []),
         '[agents]',
         'enabled = false',
         '',

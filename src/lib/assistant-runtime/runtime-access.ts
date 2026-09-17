@@ -1,8 +1,15 @@
 import type { CanvasGenerationIntent } from '@/lib/workspace-resource/canvas-generation-intent'
-import type { RuntimeJsonObject } from '@/lib/codex-runtime/runtime-adapter'
+import type {
+  RuntimeAccountReadResponse,
+  RuntimeJsonObject,
+  RuntimeModelListResponse,
+} from '@/lib/codex-runtime/runtime-adapter'
 import { resolveReasoningEffort } from '@/lib/ai-exec/reasoning-effort'
 import type { ReasoningEffort } from '@/lib/ai-registry/reasoning-effort'
+import { parseReasoningEffort } from '@/lib/ai-registry/reasoning-effort'
+import { readAssistantBackendForUser } from '@/lib/assistant-backend-server'
 import type {
+  RuntimeCredentialScope,
   RuntimeSessionScope,
   RuntimeSessionThreadConfiguration,
 } from '@/lib/codex-runtime/runtime-session-manager'
@@ -117,6 +124,7 @@ export type AssistantRuntimeAccess = {
   readonly bearerToken: string
   readonly ownerToken: string
   readonly expiresAtMs: number
+  readonly credentialScope: RuntimeCredentialScope
 }
 
 export type AssistantRuntimeModelConfiguration = {
@@ -226,6 +234,37 @@ export function issueAssistantRuntimeAccess(scope: RuntimeSessionScope): Assista
     bearerToken: issued.token,
     ownerToken: issued.payload.nonce,
     expiresAtMs: issued.payload.expiry * 1_000,
+    credentialScope: 'project',
+  }
+}
+
+function subscriptionRuntimeConfig(mcpUrl: string): RuntimeJsonObject {
+  const tools = ASSISTANT_RUNTIME_STATIC_CONTRACT.tools
+  return {
+    web_search: tools.webSearch,
+    features: {
+      skill_search: tools.features.skillSearch,
+      image_generation: tools.features.imageGeneration,
+      standalone_web_search: tools.features.standaloneWebSearch,
+      remote_compaction_v2: tools.features.remoteCompactionV2,
+      code_mode: {
+        enabled: tools.features.codeMode.enabled,
+        direct_only_tool_namespaces: [...tools.features.codeMode.directOnlyToolNamespaces],
+      },
+      code_mode_host: {
+        enabled: tools.features.codeModeHost.enabled,
+        disable_in_process_fallback: tools.features.codeModeHost.disableInProcessFallback,
+      },
+    },
+    mcp_servers: {
+      wao: {
+        url: mcpUrl,
+        bearer_token_env_var: CODEX_RUNTIME_BEARER_ENV_KEY,
+        required: tools.waoMcp.required,
+        default_tools_approval_mode: tools.waoMcp.defaultToolsApprovalMode,
+        tool_timeout_sec: WAO_MCP_TOOL_TIMEOUT_SECONDS,
+      },
+    },
   }
 }
 
@@ -233,12 +272,75 @@ export async function resolveAssistantRuntimeModelConfiguration(
   input: {
     readonly scope: RuntimeSessionScope
     readonly access: AssistantRuntimeAccess
+    readonly runtime: {
+      readAccount(): Promise<RuntimeAccountReadResponse>
+      listModels(): Promise<RuntimeModelListResponse>
+    }
   },
 ): Promise<AssistantRuntimeModelConfiguration> {
   const waoBaseUrl = requireAbsoluteHttpUrl(
     process.env.CODEX_RUNTIME_WAO_BASE_URL,
     'ASSISTANT_RUNTIME_WAO_BASE_URL_REQUIRED',
   )
+  const backend = await readAssistantBackendForUser(input.scope.userId)
+  if (backend === 'chatgpt') {
+    if (input.access.credentialScope !== 'user') {
+      throw new Error('CHATGPT_SUBSCRIPTION_CREDENTIAL_SCOPE_MISMATCH')
+    }
+    const [account, models, projectProductionContext] = await Promise.all([
+      input.runtime.readAccount(),
+      input.runtime.listModels(),
+      readProjectProductionContext(input.scope),
+    ])
+    if (account.account?.type !== 'chatgpt') {
+      throw new Error('CHATGPT_SUBSCRIPTION_NOT_CONNECTED')
+    }
+    const selected = models.data.find((model) => model.isDefault && !model.hidden)
+    if (!selected) throw new Error('CHATGPT_SUBSCRIPTION_MODEL_UNAVAILABLE')
+    const reasoningEffort = parseReasoningEffort(
+      selected.defaultReasoningEffort,
+      `chatgpt:${selected.model}`,
+    )
+    const sandbox = runtimeSandboxMode()
+    const threadContract = ASSISTANT_RUNTIME_STATIC_CONTRACT.thread
+    const config = subscriptionRuntimeConfig(
+      `${waoBaseUrl}${MCP_PATH}?productionVersion=${projectProductionContext.version}`,
+    )
+    const start = {
+      model: selected.model,
+      approvalPolicy: threadContract.approvalPolicy,
+      sandbox,
+      config,
+      serviceName: threadContract.serviceName,
+      baseInstructions: ASSISTANT_RUNTIME_BASE_INSTRUCTIONS,
+      developerInstructions: ASSISTANT_RUNTIME_DEVELOPER_INSTRUCTIONS,
+      personality: threadContract.personality,
+      ephemeral: threadContract.ephemeral,
+    }
+    return {
+      modelKey: selected.model,
+      runtimeModel: selected.model,
+      reasoningEffort,
+      projectProductionContext,
+      thread: {
+        start,
+        resume: {
+          model: selected.model,
+          approvalPolicy: threadContract.approvalPolicy,
+          sandbox,
+          config,
+          baseInstructions: ASSISTANT_RUNTIME_BASE_INSTRUCTIONS,
+          developerInstructions: ASSISTANT_RUNTIME_DEVELOPER_INSTRUCTIONS,
+          personality: threadContract.personality,
+        },
+      },
+    }
+  }
+
+  if (input.access.credentialScope !== 'project') {
+    throw new Error('ASSISTANT_RUNTIME_CREDENTIAL_SCOPE_MISMATCH')
+  }
+
   const [gateway, projectProductionContext] = await Promise.all([
     resolveCodexModelGatewayRuntimeConfig({
       scope: {

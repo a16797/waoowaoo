@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto'
 import { chmod, lstat, mkdir, mkdtemp, rm } from 'node:fs/promises'
 import path from 'node:path'
 import {
   buildRuntimeSessionScopeId,
+  type RuntimeCredentialScope,
   type RuntimeSessionMaterialization,
   type RuntimeSessionPersistence,
   type RuntimeSessionScope,
@@ -12,6 +14,7 @@ import { markAssistantRuntimeProjectTurnsInterrupted } from './persistence'
 const MATERIALIZATION_DIRECTORY = 'materializations'
 const MATERIALIZATION_PREFIX = 'wao-codex-runtime-'
 const CODEX_HOME_DIRECTORY = 'codex-homes'
+const CHATGPT_HOME_DIRECTORY = 'chatgpt-homes'
 
 function requireHostRoot(value: string): string {
   const normalized = path.resolve(value.trim())
@@ -38,12 +41,15 @@ function requireDisposableRoot(
   const disposableRoot = path.dirname(workspace)
   const materializationsRoot = path.join(hostRoot, MATERIALIZATION_DIRECTORY)
   const codexHome = path.resolve(materialization.hostCodexHomeDirectory)
-  const codexHomesRoot = path.join(hostRoot, CODEX_HOME_DIRECTORY)
+  const allowedHomeRoots = [
+    path.join(hostRoot, CODEX_HOME_DIRECTORY),
+    path.join(hostRoot, CHATGPT_HOME_DIRECTORY),
+  ]
   if (
     path.basename(workspace) !== 'workspace'
     || path.dirname(disposableRoot) !== materializationsRoot
     || !path.basename(disposableRoot).startsWith(MATERIALIZATION_PREFIX)
-    || path.dirname(codexHome) !== codexHomesRoot
+    || !allowedHomeRoots.includes(path.dirname(codexHome))
     || !path.basename(codexHome)
   ) {
     throw new Error('ASSISTANT_RUNTIME_MATERIALIZATION_LAYOUT_INVALID')
@@ -51,8 +57,17 @@ function requireDisposableRoot(
   return disposableRoot
 }
 
-function scopeCodexHome(hostRoot: string, scope: RuntimeSessionScope): string {
-  return path.join(hostRoot, CODEX_HOME_DIRECTORY, buildRuntimeSessionScopeId(scope))
+function scopeCodexHome(
+  hostRoot: string,
+  scope: RuntimeSessionScope,
+  credentialScope: RuntimeCredentialScope,
+): string {
+  if (credentialScope === 'project') {
+    return path.join(hostRoot, CODEX_HOME_DIRECTORY, buildRuntimeSessionScopeId(scope))
+  }
+  if (credentialScope !== 'user') throw new Error('ASSISTANT_RUNTIME_CREDENTIAL_SCOPE_INVALID')
+  const userHash = createHash('sha256').update(scope.userId, 'utf8').digest('hex')
+  return path.join(hostRoot, CHATGPT_HOME_DIRECTORY, userHash)
 }
 
 export class AssistantRuntimePersistence implements RuntimeSessionPersistence {
@@ -71,14 +86,19 @@ export class AssistantRuntimePersistence implements RuntimeSessionPersistence {
     })
   }
 
-  async materialize(scope: RuntimeSessionScope): Promise<RuntimeSessionMaterialization> {
+  async materialize(
+    scope: RuntimeSessionScope,
+    credentialScope: RuntimeCredentialScope = 'project',
+  ): Promise<RuntimeSessionMaterialization> {
     const materializationsRoot = path.join(this.hostRoot, MATERIALIZATION_DIRECTORY)
     const codexHomesRoot = path.join(this.hostRoot, CODEX_HOME_DIRECTORY)
+    const chatgptHomesRoot = path.join(this.hostRoot, CHATGPT_HOME_DIRECTORY)
     await ensurePrivateDirectory(this.hostRoot)
     await ensurePrivateDirectory(materializationsRoot)
     await ensurePrivateDirectory(codexHomesRoot)
+    await ensurePrivateDirectory(chatgptHomesRoot)
 
-    const codexHome = scopeCodexHome(this.hostRoot, scope)
+    const codexHome = scopeCodexHome(this.hostRoot, scope, credentialScope)
     await ensurePrivateDirectory(codexHome)
 
     const disposableRoot = await mkdtemp(path.join(materializationsRoot, MATERIALIZATION_PREFIX))
@@ -88,6 +108,7 @@ export class AssistantRuntimePersistence implements RuntimeSessionPersistence {
       await materializeCreativeRuntimeConfiguration(
         codexHome,
         path.join(workspace, '.agents', 'skills'),
+        { chatgptAuth: credentialScope === 'user' },
       )
       return {
         hostWorkspaceDirectory: workspace,
@@ -104,11 +125,17 @@ export class AssistantRuntimePersistence implements RuntimeSessionPersistence {
     await rm(disposableRoot, { recursive: true, force: true })
   }
 
-  async clearScope(scope: RuntimeSessionScope): Promise<void> {
+  async clearScope(
+    scope: RuntimeSessionScope,
+    credentialScope: RuntimeCredentialScope = 'project',
+  ): Promise<void> {
+    // A ChatGPT home owns the local user's OAuth cache and may back several
+    // project threads. Project reset must never sign the user out.
+    if (credentialScope === 'user') return
     await ensurePrivateDirectory(this.hostRoot)
     const codexHomesRoot = path.join(this.hostRoot, CODEX_HOME_DIRECTORY)
     await ensurePrivateDirectory(codexHomesRoot)
-    const codexHome = scopeCodexHome(this.hostRoot, scope)
+    const codexHome = scopeCodexHome(this.hostRoot, scope, credentialScope)
     const stat = await lstat(codexHome).catch((error: unknown) => {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
       throw error

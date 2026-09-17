@@ -22,6 +22,7 @@ export type DockerCodexRuntimeConfig = RuntimeConfigBase & {
   readonly driver: 'docker'
   readonly image: string
   readonly networkName: string
+  readonly subscriptionNetworkName: string
   readonly cpuLimit: number
   readonly memoryBytes: number
   readonly pidsLimit: number
@@ -72,6 +73,7 @@ export function readCodexRuntimeConfig(
       environment.NODE_ENV === 'production',
     ),
     networkName: requireNetworkName(environment.CODEX_RUNTIME_NETWORK),
+    subscriptionNetworkName: requireNetworkName(environment.CODEX_RUNTIME_SUBSCRIPTION_NETWORK),
     cpuLimit: requirePositiveNumber(environment.CODEX_RUNTIME_CPU_LIMIT, 'CODEX_RUNTIME_CPU_LIMIT_INVALID'),
     memoryBytes: requireInteger(
       environment.CODEX_RUNTIME_MEMORY_BYTES,
@@ -96,6 +98,7 @@ export function createRuntimeContainerAdapter(
   return new DockerRuntimeContainerAdapter({
     image: config.image,
     networkName: config.networkName,
+    subscriptionNetworkName: config.subscriptionNetworkName,
     clientInfo: params.clientInfo,
     initializeCapabilities: PRODUCTION_CODEX_INITIALIZE_CAPABILITIES,
     cpuLimit: config.cpuLimit,

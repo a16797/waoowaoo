@@ -7,6 +7,7 @@ import {
   type RuntimeSessionScope,
 } from '@/lib/codex-runtime/runtime-session-manager'
 import { createScopedLogger } from '@/lib/logging/core'
+import { readAssistantBackendForUser } from '@/lib/assistant-backend-server'
 import {
   issueAssistantRuntimeAccess,
   resolveAssistantRuntimeModelConfiguration,
@@ -61,8 +62,13 @@ class ProjectRuntimeAccessProvider implements AssistantRuntimeAccessProvider {
   ): Promise<AssistantRuntimeAccess> {
     if (stopExisting) await this.manager.stop(scope, 'shutdown')
     const issued = issueAssistantRuntimeAccess(scope)
-    this.values.set(key, issued)
-    return issued
+    const backend = await readAssistantBackendForUser(scope.userId)
+    const scoped = {
+      ...issued,
+      credentialScope: backend === 'chatgpt' ? 'user' as const : 'project' as const,
+    }
+    this.values.set(key, scoped)
+    return scoped
   }
 }
 

@@ -180,6 +180,117 @@ export type RuntimeSkillsListResponse = {
   readonly data: readonly RuntimeSkillsListEntry[]
 }
 
+/** The subscription/account kinds currently exposed by Codex app-server. */
+export type RuntimeAccountPlanType =
+  | 'free'
+  | 'go'
+  | 'plus'
+  | 'pro'
+  | 'prolite'
+  | 'team'
+  | 'self_serve_business_usage_based'
+  | 'business'
+  | 'ent26'
+  | 'enterprise_cbp_usage_based'
+  | 'enterprise'
+  | 'edu'
+  | 'unknown'
+
+export type RuntimeAccount =
+  | {
+      readonly type: 'apiKey'
+    }
+  | {
+      readonly type: 'chatgpt'
+      readonly email: string | null
+      readonly planType: RuntimeAccountPlanType
+    }
+  | {
+      readonly type: 'amazonBedrock'
+      readonly usesCodexManagedCredentials: boolean
+    }
+
+export type RuntimeAccountReadParams = {
+  /** Request a proactive refresh before reading the managed account. */
+  readonly refreshToken?: boolean
+}
+
+export type RuntimeAccountReadResponse = {
+  readonly account: RuntimeAccount | null
+  readonly requiresOpenAiAuth: boolean
+}
+
+export type RuntimeAccountLoginStartParams = {
+  readonly type: 'chatgptDeviceCode'
+}
+
+export type RuntimeAccountLoginStartResponse = {
+  readonly type: 'chatgptDeviceCode'
+  readonly loginId: string
+  readonly verificationUrl: string
+  readonly userCode: string
+}
+
+export type RuntimeAccountLoginCancelParams = {
+  readonly loginId: string
+}
+
+export type RuntimeAccountLoginCancelResponse = {
+  readonly status: 'canceled' | 'notFound'
+}
+
+export type RuntimeModelReasoningEffortOption = {
+  readonly reasoningEffort: string
+  readonly description: string
+}
+
+export type RuntimeModelAvailabilityNux = {
+  readonly message: string
+}
+
+export type RuntimeModelUpgradeInfo = {
+  readonly model: string
+  readonly upgradeCopy: string | null
+  readonly modelLink: string | null
+  readonly migrationMarkdown: string | null
+}
+
+export type RuntimeModelServiceTier = {
+  readonly id: string
+  readonly name: string
+  readonly description: string
+}
+
+export type RuntimeModel = {
+  readonly id: string
+  readonly model: string
+  readonly upgrade: string | null
+  readonly upgradeInfo: RuntimeModelUpgradeInfo | null
+  readonly availabilityNux: RuntimeModelAvailabilityNux | null
+  readonly displayName: string
+  readonly description: string
+  readonly hidden: boolean
+  readonly supportedReasoningEfforts: readonly RuntimeModelReasoningEffortOption[]
+  readonly defaultReasoningEffort: string
+  readonly inputModalities: readonly ('text' | 'image' | 'audio')[]
+  readonly supportsPersonality: boolean
+  readonly additionalSpeedTiers: readonly string[]
+  readonly serviceTiers: readonly RuntimeModelServiceTier[]
+  readonly defaultServiceTier: string | null
+  readonly isDefault: boolean
+}
+
+export type RuntimeModelListParams = {
+  readonly cursor?: string | null
+  readonly limit?: number | null
+  readonly includeHidden?: boolean | null
+}
+
+export type RuntimeModelListResponse = {
+  readonly data: readonly RuntimeModel[]
+  readonly nextCursor: string | null
+}
+
 export type RuntimeTurnStartParams = {
   readonly threadId: string
   readonly clientUserMessageId?: string
@@ -255,6 +366,11 @@ export interface RuntimeAdapter {
   readonly closed: boolean
 
   initialize(): Promise<RuntimeInitializeResult>
+  readAccount(params?: RuntimeAccountReadParams): Promise<RuntimeAccountReadResponse>
+  startAccountLogin(params?: RuntimeAccountLoginStartParams): Promise<RuntimeAccountLoginStartResponse>
+  cancelAccountLogin(params: RuntimeAccountLoginCancelParams): Promise<RuntimeAccountLoginCancelResponse>
+  logoutAccount(): Promise<void>
+  listModels(params?: RuntimeModelListParams): Promise<RuntimeModelListResponse>
   startThread(params: RuntimeThreadStartParams): Promise<RuntimeThread>
   resumeThread(params: RuntimeThreadResumeParams): Promise<RuntimeThread>
   readThread(params: RuntimeThreadReadParams): Promise<RuntimeThread>

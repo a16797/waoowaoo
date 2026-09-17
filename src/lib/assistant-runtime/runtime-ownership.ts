@@ -3,6 +3,7 @@ import type {
   RuntimeSessionOwnership,
   RuntimeSessionOwnershipClaim,
   RuntimeSessionScope,
+  RuntimeCredentialScope,
 } from '@/lib/codex-runtime/runtime-session-manager'
 import { redis } from '@/lib/redis'
 
@@ -30,19 +31,27 @@ function requireIdentity(value: string, code: string): string {
   return value
 }
 
-function ownershipKey(scope: RuntimeSessionScope): string {
+function ownershipKey(
+  scope: RuntimeSessionScope,
+  credentialScope: RuntimeCredentialScope,
+): string {
   const hash = createHash('sha256')
-  for (const value of [
+  const values = [
     requireIdentity(scope.userId, 'ASSISTANT_RUNTIME_SCOPE_USER_INVALID'),
-    requireIdentity(scope.projectId, 'ASSISTANT_RUNTIME_SCOPE_PROJECT_INVALID'),
-  ]) {
+  ]
+  if (credentialScope === 'project') {
+    values.push(requireIdentity(scope.projectId, 'ASSISTANT_RUNTIME_SCOPE_PROJECT_INVALID'))
+  } else if (credentialScope !== 'user') {
+    throw new Error('ASSISTANT_RUNTIME_CREDENTIAL_SCOPE_INVALID')
+  }
+  for (const value of values) {
     const bytes = Buffer.from(value, 'utf8')
     const length = Buffer.allocUnsafe(4)
     length.writeUInt32BE(bytes.length)
     hash.update(length)
     hash.update(bytes)
   }
-  return `assistant-runtime:owner:v2:${hash.digest('hex')}`
+  return `assistant-runtime:owner:${credentialScope}:v3:${hash.digest('hex')}`
 }
 
 /** The bearer generation is valid only while it owns the live Runtime lease. */
@@ -54,15 +63,20 @@ export async function hasAssistantRuntimeOwnership(
     ownerTokenValue,
     'ASSISTANT_RUNTIME_SESSION_OWNER_TOKEN_INVALID',
   )
-  return await redis.get(ownershipKey(scope)) === ownerToken
+  const values = await redis.mget(
+    ownershipKey(scope, 'project'),
+    ownershipKey(scope, 'user'),
+  )
+  return values.includes(ownerToken)
 }
 
 export class RedisAssistantRuntimeOwnership implements RuntimeSessionOwnership {
   async acquire(
     scope: RuntimeSessionScope,
     ownerTokenValue: string,
+    credentialScope: RuntimeCredentialScope = 'project',
   ): Promise<RuntimeSessionOwnershipClaim> {
-    const key = ownershipKey(scope)
+    const key = ownershipKey(scope, credentialScope)
     const ownerToken = requireIdentity(
       ownerTokenValue,
       'ASSISTANT_RUNTIME_SESSION_OWNER_TOKEN_INVALID',

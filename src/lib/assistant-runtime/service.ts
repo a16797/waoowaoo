@@ -1,6 +1,8 @@
 import type { CanvasGenerationIntent } from '@/lib/workspace-resource/canvas-generation-intent'
 import { assertProductionConfigurationVersion } from '@/lib/project-production-context'
 import type {
+  RuntimeAccountReadResponse,
+  RuntimeModelListResponse,
   RuntimeEvent,
   RuntimeSandboxMode,
   RuntimeSandboxPolicy,
@@ -18,6 +20,7 @@ import {
   publishAgentSessionViewChanged,
 } from '@/lib/agent-turn/stream-publisher'
 import { createScopedLogger } from '@/lib/logging/core'
+import { readAssistantBackendForUser } from '@/lib/assistant-backend-server'
 import type {
   AssistantRuntimeAdmissionReceipt,
   AssistantRuntimeClearCommand,
@@ -85,6 +88,10 @@ export interface AssistantRuntimeModelResolver {
   resolve(input: {
     readonly scope: RuntimeSessionScope
     readonly access: AssistantRuntimeAccess
+    readonly runtime: {
+      readAccount(): Promise<RuntimeAccountReadResponse>
+      listModels(): Promise<RuntimeModelListResponse>
+    }
   }): Promise<AssistantRuntimeModelConfiguration>
 }
 
@@ -559,7 +566,11 @@ export class AssistantRuntimeService {
         && started.identity.threadId === command.threadId
       ))
       .map(({ completion }) => completion)
-    await this.manager.clearPersistentScope(scope, access.ownerToken)
+    await this.manager.clearPersistentScope(
+      scope,
+      access.ownerToken,
+      access.credentialScope,
+    )
     await Promise.all(liveCompletions)
     this.access.invalidate(scope)
     await clearAssistantRuntimeThread({
@@ -655,6 +666,7 @@ export class AssistantRuntimeService {
     await this.manager.ensure(scope, {
       environment: access.environment,
       ownerToken: access.ownerToken,
+      credentialScope: access.credentialScope,
     })
   }
 
@@ -670,6 +682,7 @@ export class AssistantRuntimeService {
     await this.manager.ensure(scope, {
       environment: access.environment,
       ownerToken: access.ownerToken,
+      credentialScope: access.credentialScope,
     })
     const runtime = await this.manager.ensureThread(scope, {
       productThreadId: input.threadId,
@@ -686,7 +699,11 @@ export class AssistantRuntimeService {
       if (runtime.disposition === 'started') {
         try {
           await this.manager.stop(scope, 'shutdown', access.ownerToken)
-          await this.manager.clearPersistentScope(scope, access.ownerToken)
+          await this.manager.clearPersistentScope(
+            scope,
+            access.ownerToken,
+            access.credentialScope,
+          )
         } catch (cleanupError) {
           throw new AggregateError(
             [bindError, cleanupError],
@@ -704,12 +721,20 @@ export class AssistantRuntimeService {
   ): Promise<AssistantRuntimeModelConfiguration> {
     const scope = runtimeScope(input)
     const access = await this.access.get(scope)
-    const model = await this.models.resolve({ scope, access })
-    assertProductionConfigurationVersion(model.projectProductionContext, input.context.expectedProductionConfigurationVersion)
     await this.manager.ensure(scope, {
       environment: access.environment,
       ownerToken: access.ownerToken,
+      credentialScope: access.credentialScope,
     })
+    const model = await this.models.resolve({
+      scope,
+      access,
+      runtime: {
+        readAccount: async () => await this.manager.readAccount(scope),
+        listModels: async () => await this.manager.listModels(scope),
+      },
+    })
+    assertProductionConfigurationVersion(model.projectProductionContext, input.context.expectedProductionConfigurationVersion)
     await this.manager.refreshConfiguration(scope, model.thread)
     return model
   }
@@ -760,6 +785,19 @@ export class AssistantRuntimeService {
     // A failed write remains registered so stop/recovery observes the rejection
     // and keeps the placement blocked instead of releasing an unsettled Turn.
     void settlementPromise.then(removeSettlementBarrier, () => undefined)
+    void settlementPromise.then(async () => {
+      if (await readAssistantBackendForUser(scope.userId) !== 'chatgpt') return
+      await this.manager.stop(scope, 'shutdown')
+      this.access.invalidate(scope)
+    }).catch((error: unknown) => {
+      logger.error({
+        action: 'assistant_runtime.subscription_release_failed',
+        message: 'ChatGPT subscription runtime release failed',
+        projectId: scope.projectId,
+        userId: scope.userId,
+        details: { error: error instanceof Error ? error.message : 'UNKNOWN_ERROR' },
+      })
+    })
     const pendingEvents: RuntimeEvent[] = []
     let projector: AssistantRuntimeEventProjector | null = null
     const unsubscribe = this.manager.subscribe(scope, (managerEvent) => {
@@ -921,6 +959,7 @@ export class AssistantRuntimeService {
         await this.manager.recover(scope, {
           environment: access.environment,
           ownerToken: access.ownerToken,
+          credentialScope: access.credentialScope,
         }).catch(() => undefined)
       }
       throw error
@@ -976,6 +1015,7 @@ export class AssistantRuntimeService {
         .then(async (access) => await this.manager.recover(scope, {
           environment: access.environment,
           ownerToken: access.ownerToken,
+          credentialScope: access.credentialScope,
         }))
         .catch((recoveryError: unknown) => {
           logger.error({

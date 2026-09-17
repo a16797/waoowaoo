@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto'
 import type {
   RuntimeApprovalPolicy,
+  RuntimeAccountReadResponse,
   RuntimeEvent,
   RuntimeJsonValue,
+  RuntimeModelListResponse,
   RuntimeServerRequestResponse,
   RuntimeSandboxMode,
   RuntimeSkillsListEntry,
@@ -25,17 +27,22 @@ export type RuntimeSessionScope = {
   readonly projectId: string
 }
 
+export type RuntimeCredentialScope = 'project' | 'user'
+
 export type RuntimeSessionMaterialization = RuntimeContainerMaterialization
 export type RuntimeSessionStopReason = 'idle' | 'shutdown' | 'recover'
 export interface RuntimeSessionPersistence {
   /** Idempotently settle an abandoned product Turn before a new placement. */
   reconcileBeforeStart(scope: RuntimeSessionScope): Promise<void>
   /** Materialize disposable scratch and the scope's stable native Codex home. */
-  materialize(scope: RuntimeSessionScope): Promise<RuntimeSessionMaterialization>
+  materialize(
+    scope: RuntimeSessionScope,
+    credentialScope?: RuntimeCredentialScope,
+  ): Promise<RuntimeSessionMaterialization>
   /** Delete disposable scratch; the Codex home remains on the durable volume. */
   destroyMaterialization(materialization: RuntimeSessionMaterialization): Promise<void>
   /** Idempotently delete the scope's opaque native Codex home. */
-  clearScope(scope: RuntimeSessionScope): Promise<void>
+  clearScope(scope: RuntimeSessionScope, credentialScope?: RuntimeCredentialScope): Promise<void>
 }
 
 export interface RuntimeSessionOwnershipClaim {
@@ -51,6 +58,7 @@ export interface RuntimeSessionOwnership {
   acquire(
     scope: RuntimeSessionScope,
     ownerToken: string,
+    credentialScope?: RuntimeCredentialScope,
   ): Promise<RuntimeSessionOwnershipClaim>
 }
 
@@ -69,6 +77,8 @@ export type RuntimeSessionLaunchOptions = {
   readonly environment: Readonly<Record<string, string>>
   /** Signed Runtime capability generation; also owns the external lease. */
   readonly ownerToken: string
+  /** ChatGPT subscription credentials are shared by one local user, never by projects. */
+  readonly credentialScope?: RuntimeCredentialScope
 }
 
 export type RuntimeThreadSessionOptions = {
@@ -143,6 +153,7 @@ type SessionEntry = {
   readonly container: RuntimeContainerHandle
   readonly environment: Readonly<Record<string, string>>
   readonly environmentFingerprint: string
+  readonly credentialScope: RuntimeCredentialScope
   readonly threads: Map<string, ThreadSlot>
   readonly runtimeThreadToProductThread: Map<string, string>
   unsubscribeRuntime: (() => void) | null
@@ -156,6 +167,7 @@ type SessionEntry = {
 type SessionSlot = {
   readonly scope: RuntimeSessionScope
   readonly environmentFingerprint: string
+  readonly credentialScope: RuntimeCredentialScope
   readonly entry: Promise<SessionEntry>
 }
 
@@ -204,10 +216,14 @@ export class RuntimeSessionManager {
       launchOptions.ownerToken,
       'CODEX_RUNTIME_SESSION_OWNER_TOKEN_INVALID',
     )
+    const credentialScope = requireCredentialScope(launchOptions.credentialScope ?? 'project')
     const environmentFingerprint = fingerprintEnvironment(environment)
     const existing = this.slots.get(scopeId)
     if (existing) {
-      if (existing.environmentFingerprint !== environmentFingerprint) {
+      if (
+        existing.environmentFingerprint !== environmentFingerprint
+        || existing.credentialScope !== credentialScope
+      ) {
         throw new Error('CODEX_RUNTIME_SESSION_ENVIRONMENT_MISMATCH')
       }
       const entry = await existing.entry
@@ -230,12 +246,14 @@ export class RuntimeSessionManager {
     const slot: SessionSlot = {
       scope,
       environmentFingerprint,
+      credentialScope,
       entry: this.startContainerSession(
         scope,
         scopeId,
         environment,
         environmentFingerprint,
         ownerToken,
+        credentialScope,
       ),
     }
     this.slots.set(scopeId, slot)
@@ -305,6 +323,7 @@ export class RuntimeSessionManager {
     await this.startOrResume(scope, {
       environment: session.environment,
       ownerToken: session.ownership.ownerToken,
+      credentialScope: session.credentialScope,
     })
   }
 
@@ -352,6 +371,20 @@ export class RuntimeSessionManager {
     }
     session.skillsStale = false
     return response.data[0]
+  }
+
+  async listModels(scope: RuntimeSessionScope): Promise<RuntimeModelListResponse> {
+    const session = await this.requireReadyEntry(scope)
+    await session.ownership.assertCurrent()
+    session.lastActivityAt = Date.now()
+    return await session.container.runtime.listModels({ includeHidden: false })
+  }
+
+  async readAccount(scope: RuntimeSessionScope): Promise<RuntimeAccountReadResponse> {
+    const session = await this.requireReadyEntry(scope)
+    await session.ownership.assertCurrent()
+    session.lastActivityAt = Date.now()
+    return await session.container.runtime.readAccount({ refreshToken: false })
   }
 
   async startTurn(
@@ -525,6 +558,7 @@ export class RuntimeSessionManager {
   async clearPersistentScope(
     scopeValue: RuntimeSessionScope,
     ownerTokenValue: string,
+    credentialScopeValue: RuntimeCredentialScope,
   ): Promise<void> {
     const scope = normalizeScope(scopeValue)
     const scopeId = buildRuntimeSessionScopeId(scope)
@@ -532,6 +566,7 @@ export class RuntimeSessionManager {
       ownerTokenValue,
       'CODEX_RUNTIME_SESSION_OWNER_TOKEN_INVALID',
     )
+    const credentialScope = requireCredentialScope(credentialScopeValue)
     const slot = this.slots.get(scopeId)
     if (slot) {
       const entry = await slot.entry
@@ -540,7 +575,7 @@ export class RuntimeSessionManager {
       }
       if (entry.transition) {
         await entry.transition
-        return await this.clearPersistentScope(scope, ownerToken)
+        return await this.clearPersistentScope(scope, ownerToken, credentialScope)
       }
       await entry.ownership.assertCurrent()
       const transition = this.clearEntry(entry)
@@ -552,10 +587,10 @@ export class RuntimeSessionManager {
         throw error
       }
     }
-    const ownership = await this.options.ownership.acquire(scope, ownerToken)
+    const ownership = await this.options.ownership.acquire(scope, ownerToken, credentialScope)
     try {
       await ownership.assertCurrent()
-      await this.options.persistence.clearScope(scope)
+      await this.options.persistence.clearScope(scope, credentialScope)
     } finally {
       await ownership.release()
     }
@@ -579,20 +614,28 @@ export class RuntimeSessionManager {
     environment: Readonly<Record<string, string>>,
     environmentFingerprint: string,
     ownerToken: string,
+    credentialScope: RuntimeCredentialScope,
   ): Promise<SessionEntry> {
-    const ownership = await this.options.ownership.acquire(scope, ownerToken)
+    const ownership = await this.options.ownership.acquire(scope, ownerToken, credentialScope)
     requireIdentity(ownership.ownerToken, 'CODEX_RUNTIME_SESSION_OWNER_TOKEN_INVALID')
     let materialization: RuntimeSessionMaterialization | null = null
     let container: RuntimeContainerHandle | null = null
     let unsubscribeRuntime: (() => void) | null = null
     let readyEntry: SessionEntry | null = null
     try {
-      await this.options.container.reconcile(scopeId)
+      // A user-scoped Codex home can be shared by several project sessions,
+      // so stale Docker containers must be reconciled by the same user scope
+      // rather than by the project label used for ordinary gateway sessions.
+      const containerScopeId = buildRuntimeContainerScopeId(scope, credentialScope)
+      await this.options.container.reconcile(containerScopeId)
       await this.options.persistence.reconcileBeforeStart(scope)
-      materialization = validateMaterialization(await this.options.persistence.materialize(scope))
+      materialization = validateMaterialization(
+        await this.options.persistence.materialize(scope, credentialScope),
+      )
       container = await this.options.container.launch({
-        scopeId,
+        scopeId: containerScopeId,
         ownerToken: ownership.ownerToken,
+        credentialScope,
         materialization,
         environment,
       })
@@ -609,6 +652,7 @@ export class RuntimeSessionManager {
         container,
         environment,
         environmentFingerprint,
+        credentialScope,
         threads: new Map(),
         runtimeThreadToProductThread: new Map(),
         unsubscribeRuntime,
@@ -776,6 +820,7 @@ export class RuntimeSessionManager {
         await this.startOrResume(entry.scope, {
           environment: entry.environment,
           ownerToken: entry.ownership.ownerToken,
+          credentialScope: entry.credentialScope,
         })
         await this.restoreThreads(entry.scope, specs)
       }
@@ -827,7 +872,7 @@ export class RuntimeSessionManager {
       await this.options.waitForTurnSettlement(entry.scope)
       if (!activeTurn) await entry.container.stop('graceful')
       await this.options.persistence.destroyMaterialization(entry.materialization)
-      await this.options.persistence.clearScope(entry.scope)
+      await this.options.persistence.clearScope(entry.scope, entry.credentialScope)
       entry.unsubscribeRuntime?.()
       entry.unsubscribeRuntime = null
       await entry.ownership.release()
@@ -899,6 +944,23 @@ export function buildRuntimeSessionScopeId(scopeValue: RuntimeSessionScope): str
   return hash.digest('hex')
 }
 
+/**
+ * Returns the stable scope label used for runtime container reconciliation.
+ * User-scoped credentials deliberately omit projectId so a stale subscription
+ * container from any project is removed before the user's next placement.
+ */
+export function buildRuntimeContainerScopeId(
+  scopeValue: RuntimeSessionScope,
+  credentialScope: RuntimeCredentialScope = 'project',
+): string {
+  const scope = normalizeScope(scopeValue)
+  if (credentialScope === 'project') return buildRuntimeSessionScopeId(scope)
+  if (credentialScope !== 'user') throw new Error('CODEX_RUNTIME_CREDENTIAL_SCOPE_INVALID')
+  const hash = createHash('sha256')
+  addFramedHashValue(hash, scope.userId)
+  return hash.digest('hex')
+}
+
 function normalizeScope(scope: RuntimeSessionScope): RuntimeSessionScope {
   return {
     userId: requireIdentity(scope.userId, 'CODEX_RUNTIME_SESSION_USER_ID_INVALID'),
@@ -908,6 +970,13 @@ function normalizeScope(scope: RuntimeSessionScope): RuntimeSessionScope {
 
 function requireIdentity(value: string, code: string): string {
   if (value !== value.trim() || !/^[A-Za-z0-9_-]{1,191}$/u.test(value)) throw new Error(code)
+  return value
+}
+
+function requireCredentialScope(value: RuntimeCredentialScope): RuntimeCredentialScope {
+  if (value !== 'project' && value !== 'user') {
+    throw new Error('CODEX_RUNTIME_CREDENTIAL_SCOPE_INVALID')
+  }
   return value
 }
 
