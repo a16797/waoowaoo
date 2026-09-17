@@ -94,6 +94,15 @@ const allowedDevOrigins = (process.env.NEXT_ALLOWED_DEV_ORIGINS || '')
   .map((value) => value.trim())
   .filter(Boolean)
 
+const configuredBuildCpus = process.env.NEXT_BUILD_CPUS?.trim() || ''
+if (configuredBuildCpus && !/^[1-9][0-9]*$/u.test(configuredBuildCpus)) {
+  throw new Error('NEXT_BUILD_CPUS must be a positive integer')
+}
+const buildCpus = configuredBuildCpus ? Number(configuredBuildCpus) : null
+if (buildCpus !== null && (!Number.isSafeInteger(buildCpus) || buildCpus > 32)) {
+  throw new Error('NEXT_BUILD_CPUS must be between 1 and 32')
+}
+
 const securityHeaders = [
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'X-Frame-Options', value: 'DENY' },
@@ -145,6 +154,7 @@ const nextConfig: NextConfig = {
     '/api/**/*': globalFunctionTraceExcludes,
   },
   ...(allowedDevOrigins.length > 0 ? { allowedDevOrigins } : {}),
+  ...(buildCpus !== null ? { experimental: { cpus: buildCpus } } : {}),
   async rewrites() {
     return [{ source: '/favicon.ico', destination: '/logo.ico' }]
   },
