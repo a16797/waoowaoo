@@ -9,6 +9,7 @@ import {
 import { composeModelKey, parseModelKeyStrict } from '@/lib/ai-registry/selection'
 import type { FixedParameterFieldsByModel } from '@/lib/ai-registry/fixed-parameters'
 import type { WorkflowConcurrencyConfig } from '@/lib/workflow-concurrency'
+import type { AssistantBackend } from '@/lib/assistant-backend'
 
 export interface ApiConfigCatalogProvider {
     id: string
@@ -57,6 +58,7 @@ export interface CustomModel {
 
 // API 配置响应
 export interface ApiConfig {
+    assistantBackend: AssistantBackend
     fixedParameterFields: FixedParameterFieldsByModel
     models: CustomModel[]
     providers: Provider[]

@@ -16,6 +16,7 @@ function assertNoLegacyArtStyle(body: Record<string, unknown>) {
 }
 
 const ALLOWED_FIELDS: ReadonlyArray<string> = [
+  'assistantBackend',
   'assistantModel',
   'videoRatio',
   'assistantBillingConfirmationRequired',
@@ -24,6 +25,8 @@ const ALLOWED_FIELDS: ReadonlyArray<string> = [
 const PLATFORM_MODEL_FIELDS = new Set(['assistantModel'])
 
 const updateUserPreferenceInputSchema = z.object({
+  assistantBackend: z.enum(['gateway', 'chatgpt']).optional()
+    .describe('Assistant execution backend: the local gateway or the ChatGPT subscription runtime.'),
   assistantModel: z.string().trim().min(1).nullable().optional()
     .describe('Exact provider::modelId key of the Assistant model from list_user_models, or null to clear it.'),
   videoRatio: z.string().trim().min(1).optional()

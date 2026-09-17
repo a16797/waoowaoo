@@ -53,6 +53,12 @@ import {
 import { assertUserProviderConfigurationAvailable } from './availability'
 import { projectEffectiveMediaCapabilities } from '@/lib/ai-exec/media-input-transport'
 import {
+  DEFAULT_ASSISTANT_BACKEND,
+  isAssistantBackend,
+  readAssistantBackend,
+  type AssistantBackend,
+} from '@/lib/assistant-backend'
+import {
   filterEffectiveModels,
   hasStoredProviderCredential,
   assertSingleMediaModelSelections,
@@ -60,6 +66,21 @@ import {
 
 function defaultModelsFromPreference(pref: { assistantModel?: string | null } | null): DefaultModelsPayload {
   return { assistantModel: pref?.assistantModel || '' }
+}
+
+function assistantBackendFromPreference(pref: { assistantBackend?: string | null } | null): AssistantBackend {
+  return readAssistantBackend(pref?.assistantBackend ?? DEFAULT_ASSISTANT_BACKEND)
+}
+
+function normalizeAssistantBackendInput(value: unknown): AssistantBackend {
+  if (!isAssistantBackend(value)) {
+    throw new ApiError('INVALID_PARAMS', {
+      code: 'ASSISTANT_BACKEND_INVALID',
+      field: 'assistantBackend',
+      allowed: ['gateway', 'chatgpt'],
+    })
+  }
+  return value
 }
 
 export async function getUserApiConfig(userId: string) {
@@ -71,6 +92,7 @@ export async function getUserApiConfig(userId: string) {
       customModels: true,
       customProviders: true,
       assistantModel: true,
+      assistantBackend: true,
       capabilityDefaults: true,
       analysisConcurrency: true,
       imageConcurrency: true,
@@ -122,6 +144,7 @@ export async function getUserApiConfig(userId: string) {
   )
 
   return {
+    assistantBackend: assistantBackendFromPreference(pref),
     models: pricedModels,
     providers,
     catalog,
@@ -158,6 +181,9 @@ export async function putUserApiConfig(
   const normalizedModelsInput = payload.models === undefined ? undefined : normalizeModelList(payload.models)
   const normalizedProviders = payload.providers === undefined ? undefined : normalizeProvidersInput(payload.providers)
   const normalizedDefaults = payload.defaultModels === undefined ? undefined : normalizeDefaultModelsInput(payload.defaultModels)
+  const normalizedAssistantBackend = payload.assistantBackend === undefined
+    ? undefined
+    : normalizeAssistantBackendInput(payload.assistantBackend)
   const parsedCapabilityDefaults = payload.capabilityDefaults === undefined
     ? undefined
     : capabilitySelectionCommandSchema.safeParse(payload.capabilityDefaults)
@@ -182,6 +208,7 @@ export async function putUserApiConfig(
       customProviders: true,
       customModels: true,
       assistantModel: true,
+      assistantBackend: true,
     },
   })
   const existingProviders = parseStoredProviders(existingPref?.customProviders)
@@ -220,6 +247,10 @@ export async function putUserApiConfig(
 
   if (normalizedModels !== undefined) {
     updateData.customModels = JSON.stringify(normalizedModels)
+  }
+
+  if (normalizedAssistantBackend !== undefined) {
+    updateData.assistantBackend = normalizedAssistantBackend
   }
 
   if (providersToSave !== undefined) {

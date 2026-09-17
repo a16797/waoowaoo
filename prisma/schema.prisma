@@ -326,6 +326,7 @@ model User {
 model UserPreference {
   id                                   String   @id @default(uuid())
   userId                               String   @unique
+  assistantBackend                     String   @default("gateway") @db.VarChar(16)
   assistantModel                       String? // The single fixed model slot; every other model is chosen by the Assistant from the enabled pool
   analysisConcurrency                  Int? // 分析流程并发上限
   imageConcurrency                     Int? // 图像流程并发上限

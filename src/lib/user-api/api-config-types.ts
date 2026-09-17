@@ -1,5 +1,6 @@
 import type { ModelCapabilities, UnifiedModelType } from '@/lib/ai-registry/types'
 import type { VideoPricingTier } from '@/lib/ai-registry/video-capabilities'
+import type { AssistantBackend } from '@/lib/assistant-backend'
 
 export interface UserModelOption {
   value: string
@@ -61,8 +62,13 @@ export interface ApiConfigPutBody {
   models?: unknown
   providers?: unknown
   defaultModels?: unknown
+  assistantBackend?: unknown
   capabilityDefaults?: unknown
   workflowConcurrency?: unknown
+}
+
+export interface UserApiConfigPreferences {
+  assistantBackend: AssistantBackend
 }
 
 export const DEFAULT_MODEL_FIELDS: readonly DefaultModelField[] = ['assistantModel']

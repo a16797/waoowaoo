@@ -1,5 +1,8 @@
+import { readAssistantBackend, type AssistantBackend } from '@/lib/assistant-backend'
+
 interface PreferenceRecord {
   assistantModel?: string | null
+  assistantBackend?: string | null
 }
 
 interface DeploymentRecord {
@@ -60,7 +63,15 @@ export function usesPlatformProviderKeys(payload: unknown): boolean {
 
 export function shouldGuideToModelSetup(payload: unknown): boolean {
   if (usesPlatformProviderKeys(payload)) return false
+  if (readAssistantBackendFromPayload(payload) === 'chatgpt') return false
   return !hasConfiguredAssistantModel(payload)
+}
+
+export function readAssistantBackendFromPayload(payload: unknown): AssistantBackend {
+  if (!isObjectLike(payload) || !isObjectLike(payload.preference)) {
+    return 'gateway'
+  }
+  return readAssistantBackend((payload.preference as PreferenceRecord).assistantBackend)
 }
 
 export type { UserPreferencePayload }
