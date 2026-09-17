@@ -1,0 +1,37 @@
+services:
+  app-schema:
+    image: "${LOCAL_APP_IMAGE:?Set LOCAL_APP_IMAGE to the locally built tag}"
+
+  app:
+    image: "${LOCAL_APP_IMAGE:?Set LOCAL_APP_IMAGE to the locally built tag}"
+    volumes:
+      - type: bind
+        source: "${WAO_EXISTING_APP_DATA_PATH:?Set the existing app data path}"
+        target: /app/data
+      - type: bind
+        source: "${WAO_EXISTING_APP_LOG_PATH:?Set the existing app log path}"
+        target: /app/logs
+
+  temporal-worker-blue:
+    image: "${LOCAL_APP_IMAGE:?Set LOCAL_APP_IMAGE to the locally built tag}"
+    environment:
+      TEMPORAL_WORKER_IMAGE: "${LOCAL_APP_IMMUTABLE_REF:?Set the content-addressed local image identity}"
+    volumes:
+      - type: bind
+        source: "${WAO_EXISTING_APP_DATA_PATH:?Set the existing app data path}"
+        target: /app/data
+      - type: bind
+        source: "${WAO_EXISTING_APP_LOG_PATH:?Set the existing app log path}"
+        target: /app/logs
+
+  temporal-worker-green:
+    image: "${LOCAL_APP_IMAGE:?Set LOCAL_APP_IMAGE to the locally built tag}"
+    environment:
+      TEMPORAL_WORKER_IMAGE: "${LOCAL_APP_IMMUTABLE_REF:?Set the content-addressed local image identity}"
+    volumes:
+      - type: bind
+        source: "${WAO_EXISTING_APP_DATA_PATH:?Set the existing app data path}"
+        target: /app/data
+      - type: bind
+        source: "${WAO_EXISTING_APP_LOG_PATH:?Set the existing app log path}"
+        target: /app/logs
