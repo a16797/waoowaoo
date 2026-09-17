@@ -19,6 +19,7 @@
     "dev:temporal-worker:cloud": "node scripts/run-with-env.mjs .env.cloud.local -- npm run dev:temporal-worker",
     "dev:turbo": "next dev --turbopack -H 0.0.0.0",
     "build": "npm run edition:prepare && prisma generate && next build --turbopack && node scripts/check-next-build-artifacts.mjs",
+    "build:container": "npm run edition:prepare && prisma generate && next build --webpack && node scripts/check-next-build-artifacts.mjs",
     "build:verify": "cross-env NEXT_DIST_DIR=.next-verify npm run build",
     "build:verify:cloud": "npm run edition:deps:check:cloud && npm run env:cloud:check:dev && cross-env NEXT_DIST_DIR=.next-verify node scripts/run-with-env.mjs .env.cloud.local -- npm run build && npm run runtime:sms:smoke",
     "start": "npm run storage:init && concurrently --kill-others \"npm run start:next\" \"npm run start:temporal-worker\"",

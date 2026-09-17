@@ -52,7 +52,7 @@ ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/waoowaoo-dev-entrypoint"]
 # ==================== Stage 2: Build ====================
 FROM deps AS builder
 ENV NEXT_BUILD_CPUS=2
-RUN npm run build
+RUN npm run build:container
 RUN if [ "$DEPLOYMENT_EDITION" = "self-hosted" ]; then rm -rf /app/ee; fi
 
 # ==================== Stage 3: Production ====================
