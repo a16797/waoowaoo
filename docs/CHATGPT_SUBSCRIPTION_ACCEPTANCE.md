@@ -9,7 +9,7 @@ instance has been upgraded.
 - Base tag: `v0.5.0-beta.1`
 - Base commit: `6cbbe22cc6492159e0f649d507e4e21a9aec3074`
 - Feature branch: `a16797/chatgpt-subscription`
-- Verified source commit: `16373c00c840`
+- Verified source commit: `280f2db12ffd`
 - Fork: `https://github.com/a16797/waoowaoo`
 
 ## Source verification
@@ -30,15 +30,27 @@ all gates listed above passed.
 
 ## Deployment and real-account acceptance
 
-Status: **pending**. Docker/WSL migration is in progress, so deployment work is
-intentionally paused until the operator confirms that migration is complete.
+Status: **deployed; real-account acceptance pending**. The existing instance was
+upgraded on 2026-09-17 at 11:34 Asia/Shanghai after the Docker/WSL migration.
 
-- [ ] Build the local image from this exact commit
-- [ ] Apply the additive database migration
-- [ ] Promote the inactive Temporal Worker and verify its Build ID/image
-- [ ] Replace the Web application while preserving Compose project
+- Local image tag: `waoowaoo-local:chatgpt-280f2db12ffd`
+- Runtime image digest:
+  `sha256:0ab4e4ddadcb799edbca7e064ed504b39e86d9e18ee6600c0cb8aa6d690ab4bb`
+- Temporal Current Worker Build ID: `chatgpt-280f2db12ffd-green`
+- Preserved rollback Worker Build ID: `v0.5.0-beta.1-3275844dc8b6-blue`
+
+The complete source image was built from the verified commit. The production
+entrypoint copied from the Windows checkout initially contained CRLF line
+endings, so the final immutable image adds one reproducible layer that replaces
+that file with the LF-normalized file from the same Git commit. The final image
+passed an entrypoint execution smoke test before deployment.
+
+- [x] Build the local image from this exact commit
+- [x] Apply the additive database migration
+- [x] Promote the inactive Temporal Worker and verify its Build ID/image
+- [x] Replace the Web application while preserving Compose project
   `waoowaoo-050-beta1`, volumes, mounts, network, and HTTPS endpoint
-- [ ] Verify `https://localhost:1443/zh`
+- [x] Verify `https://localhost:1443/zh` (HTTP 200)
 - [ ] Complete official device-code login without an API key
 - [ ] Complete two streaming assistant turns with retained context
 - [ ] Read project content and save a test text through tool approval
@@ -48,5 +60,12 @@ intentionally paused until the operator confirms that migration is complete.
 - [ ] Log out and confirm that requests require reconnection without silently
   falling back to a paid API
 
-Update this file with the deployed image identity, Worker Build ID, timestamp,
-and observed results only after live readback.
+Live deployment readback also confirmed that the Web container is attached to
+the existing internal runtime network and the new non-internal subscription
+network, the unauthenticated subscription endpoint returns HTTP 401, the green
+Worker is running and polling, and the previous blue version is draining rather
+than being stopped prematurely.
+
+The remaining checks require an operator-authenticated browser session and an
+official ChatGPT device-code approval. They must not be marked complete from
+unit tests or unauthenticated HTTP probes.
